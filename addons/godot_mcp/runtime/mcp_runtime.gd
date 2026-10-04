@@ -854,7 +854,12 @@ func _prepare_eval_code(code: String) -> String:
 	var last := lines[idx].strip_edges()
 	if last.begins_with("return ") or _is_statement_start(last):
 		return trimmed
-	return "%s\nreturn (%s)" % [trimmed, last]
+	# Replace the final expression rather than executing it once as a
+	# statement and again for the return. Calls such as pop_front() mutate
+	# state and must never be repeated by the evaluator.
+	var indentation := lines[idx].substr(0, lines[idx].length() - lines[idx].strip_edges(true, false).length())
+	lines[idx] = "%sreturn (%s)" % [indentation, last]
+	return "\n".join(lines)
 
 
 func _is_statement_start(line: String) -> bool:

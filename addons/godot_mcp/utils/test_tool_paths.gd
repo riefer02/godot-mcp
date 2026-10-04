@@ -14,6 +14,7 @@ func _init() -> void:
 	var project_tools = load("res://addons/godot_mcp/tools/project_tools.gd").new()
 	var editor_view_tools = load("res://addons/godot_mcp/tools/editor_view_tools.gd").new()
 
+	var handlers: Array = [file_tools, script_tools, asset_tools, project_tools, editor_view_tools]
 	var failed := 0
 	# Sits one level above the project: outside res:// but still writable.
 	var canary := ProjectSettings.globalize_path("res://").get_base_dir().path_join("godot-mcp-canary.txt")
@@ -21,6 +22,8 @@ func _init() -> void:
 	var f := FileAccess.open(canary, FileAccess.WRITE)
 	if f == null:
 		print("FAIL  could not create canary at %s" % canary)
+		for handler: Node in handlers:
+			handler.free()
 		quit(1)
 		return
 	f.store_string("TOP SECRET")
@@ -126,5 +129,8 @@ func _init() -> void:
 		print("ok    canary file untouched")
 	DirAccess.remove_absolute(canary)
 
+	# Orphan tool handlers are owned by this fixture, not SceneTree teardown.
+	for handler: Node in handlers:
+		handler.free()
 	print("\n%d failures" % failed)
 	quit(1 if failed > 0 else 0)

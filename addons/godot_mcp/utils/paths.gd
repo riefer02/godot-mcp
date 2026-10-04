@@ -36,9 +36,10 @@ static func confine(raw_path: String, allow_user_dir: bool = true) -> Confinemen
 		return result
 
 	# Null bytes can truncate a path after validation has already passed.
-	if raw_path.contains(String.chr(0)):
-		result.error = "Path contains a null byte"
-		return result
+	for index: int in raw_path.length():
+		if raw_path.unicode_at(index) == 0:
+			result.error = "Path contains a null byte"
+			return result
 
 	var candidate := raw_path.strip_edges()
 

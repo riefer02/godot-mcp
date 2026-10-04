@@ -193,6 +193,23 @@ static func parse_typed_value(value: Variant, type_hint: int, property_metadata:
 	return parse_value(value)
 
 static func serialize_value(value: Variant) -> Variant:
+	var budget: Array[int] = [4096]
+	return _serialize_value(value, 0, budget)
+
+
+static func _serialize_value(value: Variant, depth: int, budget: Array[int]) -> Variant:
+	# Live state can contain cycles. Stop before recursive containers exhaust
+	# the GDScript call stack (which can corrupt subsequent eval/backtraces).
+	if depth >= 32:
+		return {&"type": &"Truncated", &"reason": "Maximum result depth reached"}
+	if budget[0] <= 0:
+		return {&"type": &"Truncated", &"reason": "Maximum result size reached"}
+	budget[0] -= 1
+	match typeof(value):
+		TYPE_PACKED_BYTE_ARRAY, TYPE_PACKED_INT32_ARRAY, TYPE_PACKED_INT64_ARRAY, TYPE_PACKED_FLOAT32_ARRAY, TYPE_PACKED_FLOAT64_ARRAY, TYPE_PACKED_STRING_ARRAY, TYPE_PACKED_VECTOR2_ARRAY, TYPE_PACKED_VECTOR3_ARRAY, TYPE_PACKED_COLOR_ARRAY:
+			if value.size() > budget[0]:
+				return {&"type": &"Truncated", &"reason": "Maximum result size reached"}
+			budget[0] -= value.size()
 	match typeof(value):
 		TYPE_VECTOR2:
 			return {&"type": &"Vector2", &"x": value.x, &"y": value.y}
@@ -217,21 +234,21 @@ static func serialize_value(value: Variant) -> Variant:
 		TYPE_BASIS:
 			return {
 				&"type": &"Basis",
-				&"x": serialize_value(value.x),
-				&"y": serialize_value(value.y),
-				&"z": serialize_value(value.z)
+				&"x": _serialize_value(value.x, depth + 1, budget),
+				&"y": _serialize_value(value.y, depth + 1, budget),
+				&"z": _serialize_value(value.z, depth + 1, budget)
 			}
 		TYPE_TRANSFORM3D:
 			return {
 				&"type": &"Transform3D",
-				&"basis": serialize_value(value.basis),
-				&"origin": serialize_value(value.origin)
+				&"basis": _serialize_value(value.basis, depth + 1, budget),
+				&"origin": _serialize_value(value.origin, depth + 1, budget)
 			}
 		TYPE_AABB:
 			return {
 				&"type": &"AABB",
-				&"position": serialize_value(value.position),
-				&"size": serialize_value(value.size)
+				&"position": _serialize_value(value.position, depth + 1, budget),
+				&"size": _serialize_value(value.size, depth + 1, budget)
 			}
 		TYPE_PACKED_BYTE_ARRAY:
 			return {&"type": &"PackedByteArray", &"values": Array(value)}
@@ -246,23 +263,27 @@ static func serialize_value(value: Variant) -> Variant:
 		TYPE_PACKED_STRING_ARRAY:
 			return {&"type": &"PackedStringArray", &"values": Array(value)}
 		TYPE_PACKED_VECTOR2_ARRAY:
-			return {&"type": &"PackedVector2Array", &"values": serialize_value(Array(value))}
+			return {&"type": &"PackedVector2Array", &"values": _serialize_value(Array(value), depth + 1, budget)}
 		TYPE_PACKED_VECTOR3_ARRAY:
-			return {&"type": &"PackedVector3Array", &"values": serialize_value(Array(value))}
+			return {&"type": &"PackedVector3Array", &"values": _serialize_value(Array(value), depth + 1, budget)}
 		TYPE_PACKED_COLOR_ARRAY:
-			return {&"type": &"PackedColorArray", &"values": serialize_value(Array(value))}
+			return {&"type": &"PackedColorArray", &"values": _serialize_value(Array(value), depth + 1, budget)}
 		TYPE_ARRAY:
 			var out: Array = []
 			for item in value:
-				out.append(serialize_value(item))
+				if budget[0] <= 0:
+					return {&"type": &"Truncated", &"reason": "Maximum result size reached"}
+				out.append(_serialize_value(item, depth + 1, budget))
 			return out
 		TYPE_DICTIONARY:
 			var out: Dictionary = {}
 			for key in value:
-				out[key] = serialize_value(value[key])
+				if budget[0] <= 0:
+					return {&"type": &"Truncated", &"reason": "Maximum result size reached"}
+				out[key] = _serialize_value(value[key], depth + 1, budget)
 			return out
 		TYPE_OBJECT:
-			if value and value is Resource and value.resource_path:
+			if is_instance_valid(value) and value is Resource and value.resource_path:
 				return {&"type": &"Resource", &"path": value.resource_path}
 			return null
 		_:

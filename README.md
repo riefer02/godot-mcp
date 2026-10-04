@@ -217,6 +217,16 @@ well as writing the file.
 
 `runtime_eval` executes arbitrary GDScript in the running game and requires an
 explicit `confirm: true`, as does `delete_file`.
+Trailing expressions execute once. Results nested beyond 32 levels or exceeding 4,096 visited values return a
+`Truncated` marker rather than overflowing the script stack; released objects
+serialize as null. Use separate, bounded probes for destructive code and avoid
+hot-reloading scripts while an eval coroutine is suspended. Arbitrary eval can
+still block or crash the game; these tools are not a code sandbox.
+
+`validate_script` checks the saved source through a separate headless Godot
+`--check-only` process. It does not compile an anonymous copy into the live
+editor's global class cache. A parser failure or child-process crash produces
+`valid: false` and retains the output/exit code.
 
 ## Tests
 
@@ -238,6 +248,7 @@ godot --headless --script addons/godot_mcp/utils/test_parse.gd        # every sc
 godot --headless --script addons/godot_mcp/utils/test_paths.gd        # confine() rules
 godot --headless --script addons/godot_mcp/utils/test_tool_paths.gd   # tools actually gate
 godot --headless --script addons/godot_mcp/runtime/test_probes.gd     # probes and assertions
+godot --headless --script addons/godot_mcp/runtime/test_eval.gd       # eval lifetime/result contracts
 
 # loads the plugin for real, in an editor
 GODOT_MCP_SELFTEST=1 godot --headless --editor --quit-after 2500

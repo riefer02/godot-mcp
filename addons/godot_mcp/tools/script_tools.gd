@@ -130,46 +130,25 @@ func validate_script(args: Dictionary) -> Dictionary:
 	if not FileAccess.file_exists(path):
 		return {&"ok": false, &"error": "File not found: " + path}
 
-	# Read the source text directly from disk so we validate the *current*
-	# file contents, not a stale resource-cache entry.
-	var file := FileAccess.open(path, FileAccess.READ)
-	if not file:
-		return {&"ok": false, &"error": "Cannot read file: " + path}
-	var source_code := file.get_as_text()
-	file.close()
-
-	# Create a fresh GDScript instance and assign the source for parsing.
-	var script := GDScript.new()
-	script.source_code = source_code
-
-	# reload() triggers the parser/compiler and returns OK or an error code.
-	var err := script.reload()
-
-	if err != OK:
-		# Try to extract useful details from the Godot output log.
-		var errors := _collect_recent_script_errors(path)
-		return {
-			&"ok": true,
-			&"valid": false,
-			&"path": path,
-			&"error_code": err,
-			&"errors": errors,
-			&"message": "Script has errors." + (" Details: " + "; ".join(errors) if errors.size() > 0 else " Check Godot console for details.")
-		}
-
-	if not script.can_instantiate():
-		return {
-			&"ok": true,
-			&"valid": false,
-			&"path": path,
-			&"message": "Script parsed but cannot be instantiated (may have dependency errors)"
-		}
-
+	# Parse the saved source in a separate engine. Compiling an anonymous copy
+	# of a class_name script in the live editor shares its global class cache
+	# and can disturb hot-reload state. --check-only never executes the script.
+	var output: Array = []
+	var arguments := PackedStringArray([
+		"--headless", "--path", ProjectSettings.globalize_path("res://"),
+		"--check-only", "--script", path,
+	])
+	var exit_code: int = OS.execute(OS.get_executable_path(), arguments, output, true)
+	var transcript: String = "\n".join(output)
+	var valid: bool = exit_code == 0 and not transcript.contains("SCRIPT ERROR:") \
+			and not transcript.contains("ERROR:")
 	return {
 		&"ok": true,
-		&"valid": true,
+		&"valid": valid,
 		&"path": path,
-		&"message": "No syntax errors found"
+		&"exit_code": exit_code,
+		&"errors": [] if valid else [transcript.substr(0, 16000)],
+		&"message": "No syntax errors found" if valid else "Isolated script validation failed; see errors."
 	}
 
 func _collect_recent_script_errors(script_path: String) -> Array:

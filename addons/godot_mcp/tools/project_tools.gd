@@ -1134,7 +1134,8 @@ func rescan_filesystem(args: Dictionary) -> Dictionary:
 	# If a scan is already running, wait that one out rather than erroring or
 	# queueing another.
 	var was_scanning := efs.is_scanning()
-	efs.scan()
+	if not was_scanning:
+		efs.scan()
 
 	var start := Time.get_ticks_msec()
 	var waited := 0

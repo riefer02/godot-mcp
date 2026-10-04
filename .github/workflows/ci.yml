@@ -96,3 +96,6 @@ jobs:
       - name: Structured probes and assertions
         run: |
           godot --headless --script addons/godot_mcp/runtime/test_probes.gd
+      - name: Runtime eval and isolated validation contracts
+        run: |
+          godot --headless --script addons/godot_mcp/runtime/test_eval.gd

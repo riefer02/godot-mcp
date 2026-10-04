@@ -21,6 +21,7 @@ const SCRIPTS := [
 	"res://addons/godot_mcp/utils/variant_codec.gd",
 	"res://addons/godot_mcp/tool_executor.gd",
 	"res://addons/godot_mcp/runtime/mcp_runtime.gd",
+	"res://addons/godot_mcp/runtime/test_eval.gd",
 	"res://addons/godot_mcp/tools/file_tools.gd",
 	"res://addons/godot_mcp/tools/script_tools.gd",
 	"res://addons/godot_mcp/tools/visualizer_tools.gd",
