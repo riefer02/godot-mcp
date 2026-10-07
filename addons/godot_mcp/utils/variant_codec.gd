@@ -147,6 +147,14 @@ static func parse_typed_value(value: Variant, type_hint: int, property_metadata:
 		return parse_value(value)
 
 	match type_hint:
+		TYPE_BOOL:
+			return bool(value)
+		TYPE_INT:
+			return int(value)
+		TYPE_FLOAT:
+			return float(value)
+		TYPE_STRING:
+			return str(value)
 		TYPE_OBJECT:
 			return _parse_object_typed_value(value)
 		TYPE_ARRAY:

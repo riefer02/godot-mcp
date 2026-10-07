@@ -682,11 +682,7 @@ func _create_node_recursive(data: Dictionary, parent: Node, owner: Node) -> Arra
 	if not n_name.is_empty():
 		node.name = n_name
 
-	var property_result := _set_node_properties(node, props)
-	if not property_result.get(&"ok", false):
-		node.free()
-		return [null, str(property_result.get(&"error", "Failed to set child node properties"))]
-
+	# Script first, properties second: see add_node.
 	if not n_script.is_empty():
 		var s = load(n_script)
 		if s:
@@ -694,6 +690,11 @@ func _create_node_recursive(data: Dictionary, parent: Node, owner: Node) -> Arra
 		else:
 			node.free()
 			return [null, "Failed to load script for child '%s': %s" % [n_name, n_script]]
+
+	var property_result := _set_node_properties(node, props)
+	if not property_result.get(&"ok", false):
+		node.free()
+		return [null, str(property_result.get(&"error", "Failed to set child node properties"))]
 
 	for g in groups:
 		var gname := str(g)
@@ -803,11 +804,10 @@ func add_node(args: Dictionary) -> Dictionary:
 		return {&"ok": false, &"error": "Failed to create node of type: " + node_type}
 
 	new_node.name = node_name
-	var property_result := _set_node_properties(new_node, properties)
-	if not property_result.get(&"ok", false):
-		root.queue_free()
-		return property_result
 
+	# Attach the script BEFORE applying properties: script-declared properties
+	# do not exist on the bare ClassDB instance, so setting them first fails
+	# with "Property not found" and silently loses the authored values.
 	if not script_path.is_empty():
 		var s := load(script_path)
 		if s:
@@ -815,6 +815,11 @@ func add_node(args: Dictionary) -> Dictionary:
 		else:
 			root.queue_free()
 			return {&"ok": false, &"error": "Failed to load script: " + script_path}
+
+	var property_result := _set_node_properties(new_node, properties)
+	if not property_result.get(&"ok", false):
+		root.queue_free()
+		return property_result
 
 	for g in groups:
 		var gname := str(g)
@@ -2120,7 +2125,7 @@ func set_node_properties(args: Dictionary) -> Dictionary:
 	# Build the set of valid property names once.
 	var valid_props: Dictionary = {}
 	for prop in target.get_property_list():
-		valid_props[str(prop[&"name"])] = true
+		valid_props[str(prop[&"name"])] = prop
 
 	var applied: Array = []
 	var failed: Array = []
@@ -2134,7 +2139,12 @@ func set_node_properties(args: Dictionary) -> Dictionary:
 			continue
 
 		var old_value = target.get(prop_name)
-		var parsed = _parse_value(raw_value)
+		var prop_def: Dictionary = valid_props[prop_name]
+		var parsed = _parse_typed_value(
+			raw_value,
+			int(prop_def.get(&"type", -1)),
+			_build_property_metadata(prop_def, old_value)
+		)
 
 		if old_value is Resource and not (parsed is Resource):
 			failed.append({&"property": prop_name, &"reason": "expects a Resource (use set_resource_property or specialized tool)"})
@@ -2330,10 +2340,6 @@ func set_resource_property(args: Dictionary) -> Dictionary:
 		return _gate
 	var node_path: String = str(args.get(&"node_path", "."))
 	var resource_path: String = str(args.get(&"resource_path", ""))
-	resource_path = _ensure_res_path(resource_path)
-	var _gate2 := MCPPaths.check(resource_path)
-	if not _gate2.is_empty():
-		return _gate2
 	var property_name: String = str(args.get(&"property_name", ""))
 	var value = args.get(&"value")
 
@@ -2367,17 +2373,22 @@ func set_resource_property(args: Dictionary) -> Dictionary:
 			root.queue_free()
 			return {&"ok": false, &"error": "'%s' is not a Resource (got %s)" % [resource_path, typeof(resource)]}
 
-	var has_prop := false
+	var prop_info: Dictionary = {}
 	for p in resource.get_property_list():
 		if str(p[&"name"]) == property_name:
-			has_prop = true
+			prop_info = p
 			break
-	if not has_prop:
+	if prop_info.is_empty():
 		root.queue_free()
 		return {&"ok": false, &"error": "Property '%s' not found on %s" % [property_name, resource.get_class()]}
 
 	var old_value = resource.get(property_name)
-	var parsed = _parse_value(value)
+	var coercion := _coerce_property_value(prop_info, old_value, value)
+	if not coercion.get(&"ok", false):
+		root.queue_free()
+		coercion[&"property_name"] = property_name
+		return coercion
+	var parsed = coercion[&"value"]
 	resource.set(property_name, parsed)
 
 	var err := _save_scene(root, scene_path)
@@ -2406,10 +2417,6 @@ func save_resource_to_file(args: Dictionary) -> Dictionary:
 		return _gate
 	var node_path: String = str(args.get(&"node_path", "."))
 	var resource_path: String = str(args.get(&"resource_path", ""))
-	resource_path = _ensure_res_path(resource_path)
-	var _gate2 := MCPPaths.check(resource_path)
-	if not _gate2.is_empty():
-		return _gate2
 	var save_to: String = _ensure_res_path(str(args.get(&"save_to", "")))
 	var _gate3 := MCPPaths.check(save_to)
 	if not _gate3.is_empty():
