@@ -16,8 +16,15 @@
 set -euo pipefail
 
 PROJECT="${1:-}"
+FORCE="${2:-}"
 if [[ -z "$PROJECT" || ! -f "$PROJECT/project.godot" ]]; then
-  echo "usage: $0 /path/to/godot/project" >&2
+  echo "usage: $0 /path/to/godot/project [--force]" >&2
+  exit 1
+fi
+
+if [[ "$FORCE" != "--force" ]] && ps ax -o command= | grep -F -- "--path $PROJECT" | grep -v "grep" >/dev/null; then
+  echo "error: Godot is running for $PROJECT." >&2
+  echo "Close the editor first (replacing addon files under a running plugin disconnects it), or pass --force." >&2
   exit 1
 fi
 

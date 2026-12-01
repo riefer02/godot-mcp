@@ -410,9 +410,10 @@ If you add or rename tools, update both the TypeScript tool definitions and the 
 ./scripts/install-addon.sh /path/to/your/godot/project
 ```
 
-It copies the addon over the existing one, keeps `cache/`, backs up outside the
-project, and moves any legacy `addons/godot_mcp.bak-*` directories out of
-`addons/`.
+It copies the addon over the existing one, keeps `cache/`, backs up under
+`~/.godot_mcp_backups/`, and moves any legacy `addons/godot_mcp.bak-*`
+directories out of `addons/`. Close the Godot editor first; the script refuses
+to replace a running project's addon unless you pass `--force`.
 
 **Never keep a backup at `addons/godot_mcp.bak-*`.** Godot treats every
 `addons/*/plugin.cfg` as an installable plugin, so the backup appears as
