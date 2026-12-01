@@ -310,6 +310,16 @@ func create_script(args: Dictionary) -> Dictionary:
 		if not diagnostics[&"valid"]:
 			result[&"message"] = "Script created, but it does not compile. Fix the diagnostics before running it."
 			result[&"validation_transcript"] = diagnostics[&"transcript"]
+	elif path.ends_with(".cs") and bool(args.get(&"validate", true)):
+		var diagnostics := ScriptDiagnostics.check_csharp(path)
+		result[&"valid"] = diagnostics[&"valid"]
+		result[&"diagnostics"] = diagnostics[&"diagnostics"]
+		result[&"diagnostics_status"] = diagnostics[&"diagnostics_status"]
+		if diagnostics.has(&"reason"):
+			result[&"diagnostics_reason"] = diagnostics[&"reason"]
+		if not diagnostics[&"valid"]:
+			result[&"message"] = "C# file created, but the build failed. Fix the diagnostics before running it."
+			result[&"validation_transcript"] = diagnostics[&"transcript"]
 
 	return result
 

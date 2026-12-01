@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.7.0] - 2026-12-01
+
+Content authoring, C#, and the first slice of the project model.
+
+### Added
+- **`authoring` group (4 tools)** — `theme_edit` (Theme + StyleBox + apply to a Control), `animation_edit` (AnimationPlayer/clips/value and method tracks/autoplay), `tilemap_edit` (TileSet atlas, TileMapLayer cells, fill/clear/read) and `particles_edit` (GPUParticles2D/3D with fire/smoke/sparkle/rain presets). Lazy group; core stays at 16 tools.
+- **C# support** — `create_script` and `edit_script` accept `.cs`; `validate_script` runs the project's real `dotnet build` and returns compiler diagnostics by `file:line:column`. Missing `dotnet` or `.csproj` returns `diagnostics_status: "not_checked"` with a reason instead of a false clean.
+- **`analysis` group (2 tools)** — `scene_diff` compares two scenes by node path and property (ignoring resource-id churn); `impact_analysis` returns every file:line that references a path or symbol, grouped by file. Both read-only.
+- **Tests** — `test_authoring.gd` (25 checks: theme apply, animation tracks, TileMap cells, particles), `test_analysis.gd` (9 checks: diff, impact), and a C# `not_checked` case in the editor self-test.
+- **CI** runs the new authoring and analysis suites.
+
+### Changed
+- Tool surface is now 98 dispatchable / 97 advertised; full profile is ~22.2k tokens, still under the 24k budget. README, `llms.txt` and `docs/code-mode.md` updated.
+- `create_script` / `edit_script` descriptions now cover both languages.
+
 ## [0.6.0] - 2026-12-01
 
 The release that makes the agent's work checkable: undo, diagnostics on write,

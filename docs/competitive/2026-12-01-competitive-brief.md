@@ -4,6 +4,8 @@
 **Product reviewed:** `tomyud1/godot-mcp` / npm `godot-mcp-server` v0.5.0 (85 tools, 15 modules)
 **Method:** Repo audit + public pages of 16 competitors, checked Nov–Dec 2026. Star counts drift; treat them as scale, not score. Every claim about *our* product was verified against this checkout.
 
+> **Status after v0.7.0 (1 Dec 2026):** P0.1–P0.4 and P1.1–P1.4 shipped. P1.3 covers theme/UI, animation, tilemap and particles; shaders, audio buses and export remain open. P2 has `scene_diff` + `impact_analysis`; the graph-as-resource, merge driver, worktree registry, zero-footprint runtime and 3D asset builder are still open. The gap table below reflects the *starting* state and is kept for the rationale.
+
 ---
 
 ## 1. TL;DR

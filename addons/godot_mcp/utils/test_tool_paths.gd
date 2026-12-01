@@ -129,6 +129,15 @@ func _init() -> void:
 		print("ok    canary file untouched")
 	DirAccess.remove_absolute(canary)
 
+	# Clean up the in-project fixture so a test run leaves the repo clean.
+	for fixture in ["res://scripts/hello.gd", "res://scripts/hello.gd.uid", "res://scripts/evil_dir"]:
+		var fixture_abs := ProjectSettings.globalize_path(fixture)
+		if FileAccess.file_exists(fixture_abs):
+			DirAccess.remove_absolute(fixture_abs)
+		elif DirAccess.dir_exists_absolute(fixture_abs):
+			DirAccess.remove_absolute(fixture_abs)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("res://scripts"))
+
 	# Orphan tool handlers are owned by this fixture, not SceneTree teardown.
 	for handler: Node in handlers:
 		handler.free()

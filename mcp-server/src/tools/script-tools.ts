@@ -8,7 +8,7 @@ import type { ToolDefinition } from '../types.js';
 export const scriptTools: ToolDefinition[] = [
   {
     name: 'edit_script',
-    description: 'Apply a SMALL, SURGICAL code edit (1-10 lines) to GDScript files. Auto-applies changes. For large changes, call multiple times. ONLY for .gd files - NEVER for .tscn scene files. Use classdb_query to verify unfamiliar Godot class methods. After making changes, consider using run_scene to test and get_errors to check for issues.',
+    description: 'Apply a SMALL, SURGICAL code edit (1-10 lines) to a GDScript or C# file. Auto-applies changes. For large changes, call multiple times. ONLY for text script files - NEVER for .tscn scene files. Use classdb_query to verify unfamiliar Godot class methods. After making changes, consider using run_scene to test and get_errors to check for issues.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -26,7 +26,7 @@ export const scriptTools: ToolDefinition[] = [
   },
   {
     name: 'validate_script',
-    description: 'Validate a GDScript file in an isolated headless engine and return {valid, diagnostics: [{file, line, severity, message}], errors}. create_script and edit_script already do this by default, so call this directly only for a file written outside those tools or to re-check after a manual change.',
+    description: 'Validate a script and return {valid, diagnostics: [{file, line, severity, message}], diagnostics_status, errors}. GDScript runs through an isolated headless parser; C# runs the project\'s real `dotnet build` (and reports diagnostics_status "not_checked" with a reason when dotnet or a .csproj is missing). create_script and edit_script already do this by default, so call this directly only for a file written outside those tools or to re-check after a manual change.',
     inputSchema: {
       type: 'object',
       properties: {

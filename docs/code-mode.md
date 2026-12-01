@@ -2,7 +2,7 @@
 
 ## The problem
 
-An MCP server publishes its tool schemas on every turn. This server exposes 92 tools. At roughly 220 tokens of schema per tool, advertising all of them costs ~20k tokens before the model has done anything — and some clients cap the tool list at 40 or 100.
+An MCP server publishes its tool schemas on every turn. This server exposes 98 tools. At roughly 220 tokens of schema per tool, advertising all of them costs ~22k tokens before the model has done anything — and some clients cap the tool list at 40 or 100.
 
 Most of those tools are not needed for any single task. A "fix this script" turn needs files, scripts and errors, not animation authoring or navigation baking.
 
@@ -13,7 +13,7 @@ Three independent controls:
 | Setting | What it changes |
 |---|---|
 | `GODOT_MCP_PROFILE=core` | Advertise 16 everyday tools (~5k tokens) |
-| `GODOT_MCP_PROFILE=full` | Advertise all 91 non-hidden tools (~20k tokens). Default, for backwards compatibility |
+| `GODOT_MCP_PROFILE=full` | Advertise all 97 non-hidden tools (~22k tokens). Default, for backwards compatibility |
 | `GODOT_MCP_GROUPS=scene,runtime` | Add whole groups to the current profile |
 | `GODOT_MCP_READ_ONLY=1` | Hide every mutating tool **and refuse writes at dispatch** |
 
@@ -21,7 +21,7 @@ Three independent controls:
 
 `list_dir`, `read_file`, `search_project`, `create_script`, `edit_script`, `read_scene`, `create_scene`, `add_node`, `set_scene_node_property`, `get_node_properties`, `run_scene`, `get_errors`, `get_runtime_log`, `probe_ui`, `assert_runtime`, `take_screenshot`.
 
-The groups are `files`, `scene`, `editor`, `project`, `runtime`, `assets`.
+The groups are `files`, `scene`, `editor`, `project`, `runtime`, `assets`, `authoring`, `analysis`.
 
 Filtering only changes what `tools/list` advertises. A tool the model already knows by name still dispatches, so existing habits keep working. Read-only mode is the exception: it is a safety setting, so it gates dispatch too.
 

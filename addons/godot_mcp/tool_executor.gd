@@ -18,6 +18,8 @@ var _script_tools: Node
 var _project_tools: Node
 var _asset_tools: Node
 var _visualizer_tools: Node
+var _authoring_tools: Node
+var _analysis_tools: Node
 
 # Tool name → [handler_node, method_name]
 var _tool_map: Dictionary = {}
@@ -77,6 +79,14 @@ func _init_tools() -> void:
 	_visualizer_tools = preload("res://addons/godot_mcp/tools/visualizer_tools.gd").new()
 	_visualizer_tools.name = "VisualizerTools"
 	add_child(_visualizer_tools)
+
+	_authoring_tools = preload("res://addons/godot_mcp/tools/authoring_tools.gd").new()
+	_authoring_tools.name = "AuthoringTools"
+	add_child(_authoring_tools)
+
+	_analysis_tools = preload("res://addons/godot_mcp/tools/analysis_tools.gd").new()
+	_analysis_tools.name = "AnalysisTools"
+	add_child(_analysis_tools)
 
 	# Build tool routing map
 	_tool_map = {
@@ -169,6 +179,14 @@ func _init_tools() -> void:
 
 		&"map_project": [_visualizer_tools, &"map_project"],
 		&"map_scenes": [_visualizer_tools, &"map_scenes"],
+
+		&"theme_edit": [_authoring_tools, &"theme_edit"],
+		&"animation_edit": [_authoring_tools, &"animation_edit"],
+		&"tilemap_edit": [_authoring_tools, &"tilemap_edit"],
+		&"particles_edit": [_authoring_tools, &"particles_edit"],
+
+		&"scene_diff": [_analysis_tools, &"scene_diff"],
+		&"impact_analysis": [_analysis_tools, &"impact_analysis"],
 	}
 
 func set_editor_plugin(plugin: EditorPlugin) -> void:
@@ -203,6 +221,12 @@ func set_editor_plugin(plugin: EditorPlugin) -> void:
 		_visualizer_tools.set_editor_plugin(plugin)
 		# Pass scene_tools reference for visualizer internal scene functions
 		_visualizer_tools.set_scene_tools_ref(_scene_tools)
+	if _authoring_tools:
+		_authoring_tools.set_editor_plugin(plugin)
+		_authoring_tools.set_scene_tools_ref(_scene_tools)
+	if _analysis_tools:
+		_analysis_tools.set_editor_plugin(plugin)
+		_analysis_tools.set_scene_tools_ref(_scene_tools)
 
 func set_mcp_client(client: Object) -> void:
 	_mcp_client = client

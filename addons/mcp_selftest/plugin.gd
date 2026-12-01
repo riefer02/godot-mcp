@@ -102,6 +102,24 @@ func _check_write_diagnostics(ex) -> void:
 	if FileAccess.file_exists(abs):
 		DirAccess.remove_absolute(abs)
 
+	# C# without a .csproj must say "could not check", never "clean".
+	var cs_path := "res://.godot_mcp_selftest.cs"
+	var cs_abs := ProjectSettings.globalize_path(cs_path)
+	if FileAccess.file_exists(cs_abs):
+		DirAccess.remove_absolute(cs_abs)
+	var cs = await ex.execute_tool("create_script", {
+		"path": cs_path,
+		"content": "public partial class SelfTest : Node { }\n",
+	})
+	_check(typeof(cs) == TYPE_DICTIONARY and cs.get("ok") == true,
+		"create_script writes a .cs file", str(cs.get("error", "")))
+	_check(typeof(cs) == TYPE_DICTIONARY and cs.get("diagnostics_status") == "not_checked",
+		"C# without a csproj reports not_checked", str(cs.get("diagnostics_status")))
+	_check(typeof(cs) == TYPE_DICTIONARY and str(cs.get("diagnostics_reason", "")).contains(".csproj"),
+		"C# not_checked explains the missing project", str(cs.get("diagnostics_reason")))
+	if FileAccess.file_exists(cs_abs):
+		DirAccess.remove_absolute(cs_abs)
+
 ## Verify the promise the README now makes: an edit to the open scene is one
 ## editor undo step, and undo/redo actually restores the file.
 func _check_undo_round_trip(ex) -> void:

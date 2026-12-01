@@ -62,7 +62,7 @@ export const fileTools: ToolDefinition[] = [
   },
   {
     name: 'create_script',
-    description: 'Create a NEW GDScript file (.gd) that does not exist yet. Use this for creating new scripts, NOT for editing existing files (use edit_script for edits). Use classdb_query to verify unfamiliar Godot class methods. After creating a script, consider using run_scene to test and get_errors to check for issues.',
+    description: 'Create a NEW script file (.gd or .cs) that does not exist yet. Use this for creating new scripts, NOT for editing existing files (use edit_script for edits). GDScript is parse-checked in an isolated engine; C# is built with dotnet when a .csproj exists. Use classdb_query to verify unfamiliar Godot class methods. After creating a script, consider using run_scene to test and get_errors to check for issues.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -72,7 +72,7 @@ export const fileTools: ToolDefinition[] = [
         },
         content: {
           type: 'string',
-          description: 'Full GDScript content to write to the file'
+          description: 'Full script content to write to the file (GDScript or C#)'
         },
         validate: {
           type: 'boolean',

@@ -123,6 +123,16 @@ func edit_script(args: Dictionary) -> Dictionary:
 		if not diagnostics[&"valid"]:
 			result[&"message"] = "Edit applied, but the script no longer compiles. Fix the diagnostics before running it."
 			result[&"validation_transcript"] = diagnostics[&"transcript"]
+	elif path.ends_with(".cs") and bool(args.get(&"validate", true)):
+		var diagnostics := ScriptDiagnostics.check_csharp(path)
+		result[&"valid"] = diagnostics[&"valid"]
+		result[&"diagnostics"] = diagnostics[&"diagnostics"]
+		result[&"diagnostics_status"] = diagnostics[&"diagnostics_status"]
+		if diagnostics.has(&"reason"):
+			result[&"diagnostics_reason"] = diagnostics[&"reason"]
+		if not diagnostics[&"valid"]:
+			result[&"message"] = "Edit applied, but the C# build failed. Fix the diagnostics before running it."
+			result[&"validation_transcript"] = diagnostics[&"transcript"]
 
 	return result
 
@@ -144,6 +154,21 @@ func validate_script(args: Dictionary) -> Dictionary:
 
 	# Parse the saved source in a separate engine. See script_diagnostics.gd
 	# for why this cannot run in the live editor.
+	if path.ends_with(".cs"):
+		var csharp := ScriptDiagnostics.check_csharp(path)
+		var csharp_result := {
+			&"ok": true,
+			&"valid": csharp[&"valid"],
+			&"path": path,
+			&"diagnostics": csharp[&"diagnostics"],
+			&"diagnostics_status": csharp[&"diagnostics_status"],
+			&"errors": [],
+			&"message": "C# build succeeded" if csharp[&"valid"] else "C# build failed; see diagnostics.",
+		}
+		if csharp.has(&"reason"):
+			csharp_result[&"diagnostics_reason"] = csharp[&"reason"]
+		return csharp_result
+
 	var diagnostics := ScriptDiagnostics.check(path)
 	return {
 		&"ok": true,

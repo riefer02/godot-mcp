@@ -4,7 +4,7 @@
 
 Build games faster with Claude, Cursor, Codex, or any MCP-compatible AI. The agent reads, writes, and manipulates your scenes, scripts, nodes, and project settings — then proves the change with numbers, deterministic playtests, and undoable edits.
 
-> Godot 4.x · 92 tools · Undoable scene edits · Deterministic playtests · Headless mode · MIT license
+> Godot 4.x · 98 tools · Undoable scene edits · Deterministic playtests · Headless mode · MIT license
 
 ---
 
@@ -99,7 +99,7 @@ Hit **Restart Project** in the Godot editor. Check the **top-right corner** — 
 
 ### Tool Registry
 
-92 tools across six groups. Only the everyday ones load by default; see [Tool profiles and code mode](#tool-profiles-and-code-mode).
+98 tools across eight groups. Only the everyday ones load by default; see [Tool profiles and code mode](#tool-profiles-and-code-mode).
 
 | Group | Tools | Examples |
 |-------|------:|---------|
@@ -109,6 +109,8 @@ Hit **Restart Project** in the Godot editor. Check the **top-right corner** — 
 | **Project** | 15 | Settings, input map, collision layers, autoloads, ClassDB, console/errors |
 | **Runtime** | 20 | Run/stop, screenshots, input sequences, probes, assertions, **deterministic clock**, saved scenarios |
 | **Assets** | 2 | SVG asset generation, project visualizer |
+| **Authoring** | 4 | Theme/UI, animation tracks, TileMap layers, particle presets |
+| **Analysis** | 2 | Semantic scene diff, change-impact search |
 
 For the exact current tool list and input schemas, see [docs/tool-catalog.md](./docs/tool-catalog.md).
 
@@ -179,6 +181,26 @@ assert_runtime({checks: [{kind: "property_equals", node_path: "Player", property
 
 Add nodes you care about to the `mcp_watch` group to include them in every state digest.
 
+## Content authoring
+
+A lazy `authoring` group adds the four surfaces an agent needs to build, not just wire, a game:
+
+- **`theme_edit`** — create a Theme, set colors/constants/font sizes/styleboxes, and apply it to a Control. Covers `Button`/`Label`/`Panel` theming without hand-writing `.tres`.
+- **`animation_edit`** — create an AnimationPlayer and clips, add value or method tracks with keyframes, set length/loop/autoplay. Keyed on exact times.
+- **`tilemap_edit`** — create a TileSet atlas from a texture, add a TileMapLayer, set/fill/clear cells, and read them back. Cells are base64 in the `.tscn`, so this has to go through the engine.
+- **`particles_edit`** — create GPUParticles2D/3D with `fire`, `smoke`, `sparkle` or `rain` presets, then tune properties.
+
+Activate it with `activate_group({name: "authoring"})` or `GODOT_MCP_GROUPS=authoring`. Every scene edit still goes through the undo path.
+
+## Impact analysis
+
+Two read-only tools answer the questions that usually cost a screenshot and a guess:
+
+- **`scene_diff({from, to})`** — compares two scenes by node path and property, ignoring resource-id renumbering. Use it to review an agent's change or to resolve a branch before merging.
+- **`impact_analysis({path|symbol})`** — returns every script, scene, resource and project setting that references a path or symbol, grouped by file with `file:line` context. Use it before renaming or moving anything.
+
+Both are in the `analysis` group and are safe in `GODOT_MCP_READ_ONLY=1`.
+
 ## Tool profiles and code mode
 
 Every tool definition costs context on every turn, so the surface is filterable:
@@ -186,7 +208,7 @@ Every tool definition costs context on every turn, so the surface is filterable:
 | Setting | Effect |
 |---|---|
 | `GODOT_MCP_PROFILE=core` | Advertise 16 everyday tools (~5k tokens) |
-| `GODOT_MCP_PROFILE=full` | Advertise all 91 non-hidden tools (~20k tokens, default) |
+| `GODOT_MCP_PROFILE=full` | Advertise all 97 non-hidden tools (~22k tokens, default) |
 | `GODOT_MCP_GROUPS=scene,runtime` | Add whole groups to the current profile |
 | `GODOT_MCP_READ_ONLY=1` | Hide and refuse every mutating tool |
 
@@ -320,6 +342,8 @@ godot --headless --script addons/godot_mcp/utils/test_parse.gd        # every ad
 godot --headless --script addons/godot_mcp/utils/test_paths.gd        # confine() rules
 godot --headless --script addons/godot_mcp/utils/test_tool_paths.gd   # tools actually gate
 godot --headless --script addons/godot_mcp/utils/test_client_config.gd # one-click client config writer
+godot --headless --script addons/godot_mcp/utils/test_authoring.gd    # theme/animation/tilemap/particles round trip
+godot --headless --script addons/godot_mcp/utils/test_analysis.gd     # scene diff and impact search
 godot --headless --script addons/godot_mcp/runtime/test_probes.gd     # probes and assertions
 godot --headless --script addons/godot_mcp/runtime/test_eval.gd       # eval lifetime/result contracts
 godot --headless --script addons/godot_mcp/runtime/test_scenarios.gd  # clock, input timeline, scenarios

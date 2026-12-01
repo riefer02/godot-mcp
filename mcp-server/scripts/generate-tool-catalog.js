@@ -21,6 +21,8 @@ const toolModules = [
   { title: 'Asset Tools', file: 'asset-tools.js' },
   { title: 'Visualizer Tools', file: 'visualizer-tools.js' },
   { title: 'Runtime Tools', file: 'runtime-tools.js' },
+  { title: 'Authoring Tools', file: 'authoring-tools.js' },
+  { title: 'Analysis Tools', file: 'analysis-tools.js' },
 ];
 
 function propertyType(schema) {

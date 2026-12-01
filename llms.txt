@@ -16,8 +16,8 @@ Node.js 20+. Godot 4.x. Localhost only, token-authenticated, no telemetry.
 ## Start small, widen on demand
 
 - `GODOT_MCP_PROFILE=core` — 16 everyday tools, ~5k tokens.
-- `GODOT_MCP_PROFILE=full` — 91 tools, ~20k tokens (default).
-- `GODOT_MCP_GROUPS=scene,runtime` — add groups.
+- `GODOT_MCP_PROFILE=full` — 97 tools, ~22k tokens (default).
+- `GODOT_MCP_GROUPS=scene,runtime,authoring` — add groups.
 - `GODOT_MCP_READ_ONLY=1` — hide and refuse writes.
 
 Meta-tools: `discover_tools` (search everything), `activate_group` (add a group live), `call_tools` (batch up to 20 calls in one turn).

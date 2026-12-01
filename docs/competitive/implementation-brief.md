@@ -1,6 +1,8 @@
 # Implementation brief — godot-mcp hardening & parity
 
 > **How to use this file:** paste everything below the line into the agent session that will do the work (or point it at this file). It is self-contained: it states the repo, the invariants, the tasks, and the acceptance tests. Do the tasks in order. Do not start new content-authoring tools until P0 is green.
+>
+> **Status (v0.7.0):** P0.1–P0.4 and P1.1–P1.4 are implemented and tested. P1.3 shipped theme/UI, animation, tilemap and particles; shaders, audio and export are still open. P2.1 shipped `scene_diff` + `impact_analysis` only. Treat the remaining P2 items as the next brief.
 
 ---
 

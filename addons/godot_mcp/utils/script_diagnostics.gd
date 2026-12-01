@@ -73,3 +73,80 @@ static func _parse(transcript: String, fallback_path: String) -> Array:
 			"message": line,
 		})
 	return diagnostics
+
+## Validate a C# file through the project's real build. A C# file is only
+## executable after `dotnet build`, so text-level checks are not enough.
+## Returns not_checked (not a failure) when dotnet or a .csproj is missing —
+## the agent needs to know it could not verify, not that the code is clean.
+static func check_csharp(path: String) -> Dictionary:
+	var project_dir := ProjectSettings.globalize_path("res://")
+	var has_project := false
+	var dir := DirAccess.open(project_dir)
+	if dir:
+		for file in dir.get_files():
+			if file.ends_with(".csproj"):
+				has_project = true
+				break
+	if not has_project:
+		return {
+			"valid": true,
+			"path": path,
+			"diagnostics": [],
+			"diagnostics_status": "not_checked",
+			"reason": "No .csproj in the project root; nothing to build.",
+		}
+
+	var output: Array = []
+	var arguments := PackedStringArray(["build", "--nologo", "-v:q"])
+	var exit_code: int = OS.execute("dotnet", arguments, output, true, false)
+	var transcript: String = "\n".join(output)
+
+	# OS.execute reports a missing executable as 127 on POSIX and -1 in some
+	# builds. Treat both, and the tell-tale message, as "could not check".
+	if exit_code == 127 or exit_code == -1 or transcript.contains("No such file or directory"):
+		return {
+			"valid": true,
+			"path": path,
+			"diagnostics": [],
+			"diagnostics_status": "not_checked",
+			"reason": "dotnet was not found on PATH; install the .NET SDK to build C# projects.",
+			"transcript": transcript.substr(0, 8000),
+		}
+
+	var diagnostics := _parse_csharp(transcript)
+	var has_error := false
+	for entry in diagnostics:
+		if entry.get("severity", "") == "error":
+			has_error = true
+			break
+	return {
+		"valid": exit_code == 0 and not has_error,
+		"path": path,
+		"exit_code": exit_code,
+		"diagnostics": diagnostics,
+		"diagnostics_status": "checked",
+		"transcript": transcript.substr(0, 16000),
+	}
+
+static func _parse_csharp(transcript: String) -> Array:
+	var diagnostics: Array = []
+	var pattern := RegEx.create_from_string("^(.+?)\\((\\d+),(\\d+)\\):\\s+(error|warning)\\s+(CS\\d+):\\s*(.+)$")
+	for raw_line in transcript.split("\n"):
+		var line := raw_line.strip_edges()
+		if line.is_empty():
+			continue
+		var match := pattern.search(line)
+		if not match:
+			continue
+		var file_path := match.get_string(1)
+		if file_path.begins_with(ProjectSettings.globalize_path("res://")):
+			file_path = ProjectSettings.localize_path(file_path)
+		diagnostics.append({
+			"file": file_path,
+			"line": int(match.get_string(2)),
+			"column": int(match.get_string(3)),
+			"severity": match.get_string(4),
+			"code": match.get_string(5),
+			"message": match.get_string(6),
+		})
+	return diagnostics

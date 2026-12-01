@@ -34,6 +34,8 @@ import { projectTools } from './project-tools.js';
 import { assetTools } from './asset-tools.js';
 import { visualizerTools } from './visualizer-tools.js';
 import { runtimeTools } from './runtime-tools.js';
+import { authoringTools } from './authoring-tools.js';
+import { analysisTools } from './analysis-tools.js';
 import type { ToolDefinition } from '../types.js';
 
 // ---------------------------------------------------------------------------
@@ -54,6 +56,8 @@ const MODULES: Array<{ group: ToolGroup; tools: ToolDefinition[] }> = [
   { group: 'assets', tools: assetTools },
   { group: 'assets', tools: visualizerTools },
   { group: 'runtime', tools: runtimeTools },
+  { group: 'authoring', tools: authoringTools },
+  { group: 'analysis', tools: analysisTools },
 ];
 
 /**
@@ -89,7 +93,7 @@ for (const { group, tools } of MODULES) {
   }
 }
 
-export type ToolGroup = 'files' | 'scene' | 'editor' | 'project' | 'runtime' | 'assets';
+export type ToolGroup = 'files' | 'scene' | 'editor' | 'project' | 'runtime' | 'assets' | 'authoring' | 'analysis';
 
 export const TOOL_GROUPS: Array<{ name: ToolGroup; description: string }> = [
   { name: 'files', description: 'Read, search, create, edit, rename and delete project files and scripts.' },
@@ -98,6 +102,8 @@ export const TOOL_GROUPS: Array<{ name: ToolGroup; description: string }> = [
   { name: 'project', description: 'Project settings, input map, collision layers, autoloads, ClassDB and console logs.' },
   { name: 'runtime', description: 'Run/stop the game, screenshots, input, live node queries, probes and assertions.' },
   { name: 'assets', description: 'SVG asset generation and the project visualizer/map tools.' },
+  { name: 'authoring', description: 'Theme/UI, animation, tilemap and particle authoring.' },
+  { name: 'analysis', description: 'Semantic scene diff and change-impact search.' },
 ];
 
 export const TOOL_GROUP_NAMES: ToolGroup[] = TOOL_GROUPS.map((g) => g.name);

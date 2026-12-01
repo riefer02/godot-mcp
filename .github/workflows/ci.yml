@@ -99,6 +99,12 @@ jobs:
       - name: One-click client config writer
         run: |
           godot --headless --script addons/godot_mcp/utils/test_client_config.gd
+      - name: Authoring round trip (theme, animation, tilemap, particles)
+        run: |
+          godot --headless --script addons/godot_mcp/utils/test_authoring.gd
+      - name: Scene diff and impact analysis
+        run: |
+          godot --headless --script addons/godot_mcp/utils/test_analysis.gd
       - name: Structured probes and assertions
         run: |
           godot --headless --script addons/godot_mcp/runtime/test_probes.gd

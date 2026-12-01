@@ -128,6 +128,13 @@ These require a running Godot editor with the MCP plugin enabled.
 - [ ] **Headless:** start the server with `--project <game>` and no editor open; `get_godot_status` reports `connected: true, headless: true`; `list_dir` works; screenshots fail with a clear error
 - [ ] **Determinism:** freeze, run the same `input_sequence` twice, compare `runtime_state` digests — identical
 - [ ] **Scenario:** save a scenario, run it, then deliberately break the assertion and confirm it fails; commit the JSON and run it again from a clean checkout
+- [ ] **Theme:** create a theme, set a Button stylebox and Label color, apply to a Control, reopen the scene — the theme is assigned
+- [ ] **Animation:** create a player and clip, add a position track with two keys, reopen — the track and keys survive
+- [ ] **Tilemap:** create a TileSet from a texture, add a TileMapLayer, set/fill cells, reopen — cells survive
+- [ ] **Particles:** create a fire preset, set amount=64, reopen — amount and material survive
+- [ ] **C#:** with dotnet installed, a `.cs` type error returns `valid:false` with CS diagnostics; without dotnet it returns `not_checked` and a reason
+- [ ] **Scene diff:** compare a scene before/after a node move — one changed property, no false resource-id churn
+- [ ] **Impact:** `impact_analysis` on a script path lists the scenes/scripts that preload it
 
 ### Multi-session
 - [ ] Second AI client connects as proxy
