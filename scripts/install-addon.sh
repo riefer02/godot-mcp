@@ -24,7 +24,7 @@ fi
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC="$REPO_ROOT/addons/godot_mcp"
 DEST="$PROJECT/addons/godot_mcp"
-BACKUP_ROOT="$(cd "$PROJECT/.." && pwd)/.godot_mcp_backups"
+BACKUP_ROOT="${GODOT_MCP_BACKUP_DIR:-$HOME/.godot_mcp_backups}/$(basename "$(dirname "$PROJECT")")-$(basename "$PROJECT")"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 
 if [[ ! -f "$SRC/plugin.cfg" ]]; then
