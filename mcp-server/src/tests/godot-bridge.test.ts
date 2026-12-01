@@ -180,6 +180,32 @@ describe('GodotBridge — connections', () => {
     expect(code).toBe(4000);
   });
 
+  it('replaces an auto-spawned headless editor with a desktop editor', async () => {
+    bridge = createBridge(TEST_PORT, SHORT_TIMEOUT);
+    await bridge.start();
+
+    client = await connectClient(TEST_PORT);
+    client.send(JSON.stringify({
+      type: 'godot_ready', role: 'editor', project_path: '/headless', headless: true,
+    }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(bridge.getStatus().headless).toBe(true);
+
+    const desktop = await connectClient(TEST_PORT);
+    let desktopClosed = false;
+    desktop.on('close', () => { desktopClosed = true; });
+    desktop.send(JSON.stringify({
+      type: 'godot_ready', role: 'editor', project_path: '/desktop', headless: false,
+    }));
+    await new Promise((r) => setTimeout(r, 100));
+
+    expect(desktopClosed).toBe(false);
+    expect(bridge.isConnected()).toBe(true);
+    expect(bridge.getStatus().headless).toBe(false);
+    expect(bridge.getStatus().projectPath).toBe('/desktop');
+    desktop.close();
+  });
+
   it('accepts a runtime connection alongside an editor connection', async () => {
     bridge = createBridge(TEST_PORT, SHORT_TIMEOUT);
     await bridge.start();

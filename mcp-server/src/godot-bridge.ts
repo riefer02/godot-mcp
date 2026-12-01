@@ -228,9 +228,26 @@ export class GodotBridge {
 
         // desiredRole === 'editor'
         if (this.editor && this.editor.ws !== ws) {
-          this.log('warn', 'Rejecting editor connection - editor already connected');
-          ws.close(4000, 'Another Godot editor is already connected');
-          return;
+          // An auto-spawned (or manual) headless editor must not lock the
+          // desktop editor out. The server only kills the headless child
+          // after a desktop connects, so rejecting the desktop here is a
+          // deadlock. Let the desktop take the slot instead.
+          const canReplace = this.editor.info.headless === true && message.headless !== true;
+          if (canReplace) {
+            const old = this.editor;
+            this.log('info', 'Replacing headless editor with the desktop editor');
+            this.editor = null;
+            this.failPending('editor', new Error('Headless editor replaced by a desktop editor'));
+            try {
+              old.ws.close(4002, 'Replaced by desktop editor');
+            } catch {
+              // already closing
+            }
+          } else {
+            this.log('warn', 'Rejecting editor connection - editor already connected');
+            ws.close(4000, 'Another Godot editor is already connected');
+            return;
+          }
         }
         if (!this.editor) {
           this.editor = { ws, info: { connectedAt: new Date(), projectPath: message.project_path, role: 'editor', headless: message.headless === true } };

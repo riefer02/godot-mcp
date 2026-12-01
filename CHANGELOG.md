@@ -22,6 +22,7 @@ paginated impact search.
 - **`call_tools` is concurrency-safe** — depth is per call, not a process-global counter.
 - **Catalog generation is guarded** — the generator asserts its module list matches the registry, so a new module cannot silently undercount.
 - **Test hygiene** — `test_tool_paths` removes its fixture, `test_client_config` uses a unique temp dir, and `test_parse` discovers every `.gd` instead of a hard-coded list.
+- **A desktop editor replaces an auto-spawned headless editor** — previously the headless editor took the single editor slot and the desktop editor was rejected forever, so the plugin sat on "connecting". The bridge now closes the headless connection and accepts the desktop one.
 - **Authoring feedback** — `particles_edit.set` reports `applied`/`ignored`; deleting an animation clears a dangling `autoplay`.
 
 ### Changed
