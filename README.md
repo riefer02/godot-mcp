@@ -404,6 +404,20 @@ npm run build
 Then point your AI client at `mcp-server/dist/index.js` instead of using `npx`.
 If you add or rename tools, update both the TypeScript tool definitions and the Godot plugin handlers, then rerun `npm run build` and restart the MCP client so the refreshed tool list is advertised.
 
+### Installing a local build
+
+```bash
+./scripts/install-addon.sh /path/to/your/godot/project
+```
+
+It copies the addon over the existing one, keeps `cache/`, backs up outside the
+project, and moves any legacy `addons/godot_mcp.bak-*` directories out of
+`addons/`.
+
+**Never keep a backup at `addons/godot_mcp.bak-*`.** Godot treats every
+`addons/*/plugin.cfg` as an installable plugin, so the backup appears as
+another "Godot MCP" entry in Project Settings → Plugins.
+
 ---
 
 ## Release notes
