@@ -270,6 +270,7 @@ agents used to hammer it dozens of times per session.
 - **Local only** — binds loopback, no remote connections
 - **One editor per port** — many MCP clients can share it through the primary/proxy bridge, but two editors on one project need separate ports
 - **Undo covers the open scene** — edits to a scene that is not open are file-level (the result says `undoable: false`)
+- **Save before an agent edits** — scene tools read the saved `.tscn` and reload the open scene; save the scene in the editor first so unsaved changes are not replaced
 - **Headless has no eyes** — screenshots and UI probes need a display; everything numeric still works
 - **AI is still limited in Godot knowledge** — it cannot create a whole game unaided, but it can debug, write scripts, and verify what it changed
 

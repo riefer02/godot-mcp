@@ -113,7 +113,12 @@ func scene_diff(args: Dictionary) -> Dictionary:
 
 func _collect_nodes(node: Node, root: Node, out: Dictionary) -> void:
 	var path := "." if node == root else str(root.get_path_to(node))
-	out[path] = _snapshot(node)
+	var snapshot := _snapshot(node)
+	# Child order is part of the scene's meaning: a reorder changes z-order and
+	# UI draw order even when every property is identical.
+	if node != root:
+		snapshot["child_index"] = node.get_index()
+	out[path] = snapshot
 	for child in node.get_children():
 		_collect_nodes(child, root, out)
 

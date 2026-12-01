@@ -554,6 +554,8 @@ func particles_edit(args: Dictionary) -> Dictionary:
 	if not (node is GPUParticles2D or node is GPUParticles3D):
 		root.queue_free()
 		return {&"ok": false, &"error": "Node '%s' is not a GPUParticles2D/3D" % node_path}
+	var applied: Array = []
+	var ignored: Array = []
 	if op == "get":
 		var result := {
 			&"ok": true,
@@ -586,8 +588,10 @@ func particles_edit(args: Dictionary) -> Dictionary:
 			available[str(prop.get("name", ""))] = true
 		for key in properties:
 			if not available.has(str(key)):
+				ignored.append(str(key))
 				continue
 			node.set(str(key), _parse_value(properties[key]))
+			applied.append(str(key))
 	elif op == "restart":
 		node.call("restart")
 	else:
@@ -596,7 +600,8 @@ func particles_edit(args: Dictionary) -> Dictionary:
 	var save_error := _save_scene(root, scene_path)
 	if not save_error.is_empty():
 		return save_error
-	return {&"ok": true, &"scene_path": scene_path, &"node_path": node_path, &"op": op}
+	return {&"ok": true, &"scene_path": scene_path, &"node_path": node_path, &"op": op,
+		&"applied": applied, &"ignored": ignored}
 
 func _particles_create(args: Dictionary) -> Dictionary:
 	var scene_path := _ensure_res_path(str(args.get("scene_path", "")))
