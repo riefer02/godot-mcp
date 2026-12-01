@@ -93,6 +93,9 @@ func _init_tools() -> void:
 		&"modify_node_property": [_scene_tools, &"modify_node_property"],
 		&"rename_node": [_scene_tools, &"rename_node"],
 		&"move_node": [_scene_tools, &"move_node"],
+		&"undo": [_scene_tools, &"undo"],
+		&"redo": [_scene_tools, &"redo"],
+		&"get_undo_history": [_scene_tools, &"get_undo_history"],
 		&"attach_script": [_scene_tools, &"attach_script"],
 		&"detach_script": [_scene_tools, &"detach_script"],
 		&"set_collision_shape": [_scene_tools, &"set_collision_shape"],
@@ -246,6 +249,8 @@ func execute_tool(tool_name: String, args: Dictionary) -> Dictionary:
 		return {&"ok": false, &"error": "Tool handler not found: %s.%s" % [node.name, method]}
 
 	_parse_stringified_args(args)
+	if node.has_method("begin_action"):
+		node.call("begin_action", tool_name)
 	var result: Variant
 	if _COROUTINE_TOOLS.has(tool_name):
 		# Direct method dispatch for coroutine tools so `await` returns the
@@ -267,6 +272,10 @@ func execute_tool(tool_name: String, args: Dictionary) -> Dictionary:
 	if not result.has(&"ok"):
 		result[&"ok"] = false
 		result[&"error"] = result.get(&"error", "Tool returned no status")
+	# Scene tools know whether the edit landed in the editor's undo stack.
+	# Surface that so the agent can tell the user Ctrl+Z will work.
+	if result.get(&"ok", false) and node.has_method("last_op_saved") and node.call("last_op_saved") and not result.has(&"undoable"):
+		result[&"undoable"] = node.call("last_save_undoable")
 	return result
 
 func _parse_stringified_args(args: Dictionary) -> void:

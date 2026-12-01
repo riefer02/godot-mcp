@@ -28,6 +28,13 @@ var _runtime_connected: bool = false
 func _ready() -> void:
 	_project_path = ProjectSettings.globalize_path("res://")
 
+	# The server may run on a non-default port (GODOT_MCP_PORT), and the
+	# auto-spawned headless editor inherits that environment. Honor it here so
+	# a custom-port setup does not silently reconnect to the wrong place.
+	var env_port := OS.get_environment("GODOT_MCP_PORT").strip_edges()
+	if not env_port.is_empty() and env_port.is_valid_int():
+		server_url = "ws://127.0.0.1:%d" % env_port.to_int()
+
 	# Create reconnect timer
 	_reconnect_timer = Timer.new()
 	_reconnect_timer.one_shot = true
@@ -63,8 +70,9 @@ func _process(_delta: float) -> void:
 			if _is_connected:
 				_handle_disconnect()
 
-func connect_to_server(url: String = DEFAULT_URL) -> void:
-	server_url = url
+func connect_to_server(url: String = "") -> void:
+	if not url.is_empty():
+		server_url = url
 	_should_reconnect = true
 	_current_reconnect_delay = RECONNECT_DELAY
 	_attempt_connection()
@@ -103,6 +111,7 @@ func _handle_connect() -> void:
 		&"type": &"godot_ready",
 		&"role": &"editor",
 		&"project_path": _project_path,
+		&"headless": DisplayServer.get_name() == "headless",
 	})
 
 	connected.emit()

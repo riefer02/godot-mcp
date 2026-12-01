@@ -5,6 +5,8 @@ extends EditorPlugin
 
 const MCPClientScript = preload("res://addons/godot_mcp/mcp_client.gd")
 const ToolExecutorScript = preload("res://addons/godot_mcp/tool_executor.gd")
+const ClientConfig = preload("res://addons/godot_mcp/utils/client_config.gd")
+const CLIENT_MENU_ITEM := "MCP: Connect an AI client…"
 
 const MCP_RUNTIME_AUTOLOAD_NAME := "MCPRuntime"
 const MCP_RUNTIME_AUTOLOAD_PATH := "res://addons/godot_mcp/runtime/mcp_runtime.gd"
@@ -12,6 +14,9 @@ const MCP_RUNTIME_AUTOLOAD_PATH := "res://addons/godot_mcp/runtime/mcp_runtime.g
 var _mcp_client: Node  # MCPClient
 var _tool_executor: Node  # ToolExecutor
 var _status_label: Label
+var _client_dialog: AcceptDialog
+var _client_status_label: Label
+var _client_menu_added := false
 
 func _enter_tree() -> void:
 	print("[Godot MCP] Plugin loading...")
@@ -38,6 +43,9 @@ func _enter_tree() -> void:
 
 	# Add status indicator to editor
 	_setup_status_indicator()
+
+	# One-click client configuration (Project > Tools)
+	_setup_client_menu()
 
 	# Start connection
 	_mcp_client.connect_to_server()
@@ -67,6 +75,14 @@ func _exit_tree() -> void:
 	if _status_label:
 		remove_control_from_container(EditorPlugin.CONTAINER_TOOLBAR, _status_label)
 		_status_label.queue_free()
+
+	if _client_dialog:
+		_client_dialog.queue_free()
+		_client_dialog = null
+
+	if _client_menu_added and has_method("remove_tool_menu_item"):
+		remove_tool_menu_item(CLIENT_MENU_ITEM)
+		_client_menu_added = false
 
 	print("[Godot MCP] Plugin unloaded")
 
@@ -153,3 +169,66 @@ func _on_tool_requested(request_id: String, tool_name: String, args: Dictionary)
 	else:
 		var error: String = result.get(&"error", "Unknown error")
 		_mcp_client.send_tool_result(request_id, false, result, error)
+
+
+# =============================================================================
+# One-click client configuration
+# =============================================================================
+func _setup_client_menu() -> void:
+	if not has_method("add_tool_menu_item"):
+		return
+	add_tool_menu_item(CLIENT_MENU_ITEM, _show_client_dialog)
+	_client_menu_added = true
+
+func _show_client_dialog() -> void:
+	if _client_dialog == null:
+		_build_client_dialog()
+	_client_dialog.popup_centered(Vector2i(600, 480))
+
+func _build_client_dialog() -> void:
+	_client_dialog = AcceptDialog.new()
+	_client_dialog.title = "Connect an AI client"
+	_client_dialog.min_size = Vector2i(560, 420)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+
+	var intro := Label.new()
+	intro.text = "Writes the godot-mcp server entry into the client's config. Existing entries are kept and a .godot-mcp.bak backup is made first. Restart the client afterwards."
+	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(intro)
+
+	for client in ClientConfig.clients():
+		var row := HBoxContainer.new()
+		var label := Label.new()
+		label.text = str(client.get("name", ""))
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var button := Button.new()
+		button.text = "Copy command" if str(client.get("kind", "")) == "command" else "Connect"
+		button.pressed.connect(_on_client_button.bind(str(client.get("id", ""))))
+		row.add_child(label)
+		row.add_child(button)
+		box.add_child(row)
+
+	_client_status_label = Label.new()
+	_client_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_client_status_label.add_theme_color_override("font_color", Color(0.65, 0.9, 0.65))
+	box.add_child(_client_status_label)
+
+	_client_dialog.add_child(box)
+	add_child(_client_dialog)
+
+func _on_client_button(client_id: String) -> void:
+	var result := ClientConfig.write_client(client_id, ProjectSettings.globalize_path("res://"))
+	if not result.get("ok", false):
+		_client_status_label.add_theme_color_override("font_color", Color(1.0, 0.55, 0.45))
+		_client_status_label.text = "Failed: " + str(result.get("error", "unknown error"))
+		return
+
+	_client_status_label.add_theme_color_override("font_color", Color(0.65, 0.9, 0.65))
+	if result.has("command"):
+		DisplayServer.clipboard_set(str(result.get("command", "")))
+		_client_status_label.text = "Copied to clipboard:\n" + str(result.get("command", ""))
+	else:
+		_client_status_label.text = str(result.get("message", "Done"))

@@ -126,6 +126,14 @@ func _dispatch(tool_name: String, args: Dictionary) -> Dictionary:
 			return await _runtime_wait(args)
 		"runtime_await_signal":
 			return await _runtime_await_signal(args)
+		"game_time":
+			return await _game_time(args)
+		"input_sequence":
+			return await _input_sequence(args)
+		"runtime_state":
+			return _runtime_state(args)
+		"scenario":
+			return await _scenario(args)
 		_:
 			return {"ok": false, "error": "Unknown runtime tool: %s" % tool_name}
 
@@ -247,6 +255,7 @@ func _send_input(args: Dictionary) -> Dictionary:
 	var event_desc: Dictionary = args.get("event", {})
 	if event_desc.is_empty():
 		return {"ok": false, "error": "Missing 'event' dictionary"}
+	event_desc = _normalize_event_desc(event_desc)
 	var event := _build_input_event(event_desc)
 	if event == null:
 		return {"ok": false, "error": "Could not construct InputEvent from: %s" % str(event_desc)}
@@ -303,6 +312,22 @@ func _build_input_event(desc: Dictionary) -> InputEvent:
 		_:
 			return null
 
+
+## Infer the event type from the fields the caller supplied. The documented
+## form includes "type", but accepting {action:"jump"} and {key:"Space"} makes
+## hand-written timelines much less error-prone.
+func _normalize_event_desc(desc: Dictionary) -> Dictionary:
+	var normalized := desc.duplicate(true)
+	if str(normalized.get("type", "")).is_empty():
+		if normalized.has("action"):
+			normalized["type"] = "action"
+		elif normalized.has("key") or normalized.has("keycode") or normalized.has("physical_keycode"):
+			normalized["type"] = "key"
+		elif normalized.has("button_index"):
+			normalized["type"] = "mouse_button"
+		elif normalized.has("relative"):
+			normalized["type"] = "mouse_motion"
+	return normalized
 
 func _to_vec2(v: Variant) -> Vector2:
 	if v is Vector2:
@@ -966,6 +991,286 @@ func _runtime_call_method(args: Dictionary) -> Dictionary:
 	}
 
 
+# =============================================================================
+# Deterministic playtesting: game_time, input_sequence, runtime_state, scenario
+# =============================================================================
+const SCENARIO_DIR := "res://.godot_mcp/scenarios"
+var _game_frozen := false
+
+## Freeze or step the game clock. Freezing pauses the SceneTree; the runtime
+## helper is PROCESS_MODE_ALWAYS, so it keeps answering while the game is
+## paused. Stepping unpauses for exactly N physics/render frames and pauses
+## again, which is what makes a playtest reproducible across machines.
+func _game_time(args: Dictionary) -> Dictionary:
+	var tree := get_tree()
+	if tree == null:
+		return {"ok": false, "error": "SceneTree unavailable"}
+	var physics := str(args.get("frame_type", "physics")).to_lower() != "render"
+
+	if args.has("freeze"):
+		_game_frozen = bool(args.get("freeze", true))
+		tree.paused = _game_frozen
+		return {
+			"ok": true,
+			"frozen": _game_frozen,
+			"paused": tree.paused,
+			"frame_type": "physics" if physics else "render",
+		}
+
+	if args.has("step_until"):
+		var check = args.get("step_until")
+		if typeof(check) != TYPE_DICTIONARY:
+			return {"ok": false, "error": "'step_until' must be an assertion object, e.g. {kind:'node_exists', node_path:'Boss'}"}
+		var max_frames := clampi(int(args.get("max_frames", 600)), 1, 3600)
+		var used := 0
+		var last := {}
+		while used < max_frames:
+			await _advance_frames(1, physics)
+			used += 1
+			last = _run_assertion(check)
+			if bool(last.get("passed", false)):
+				return {
+					"ok": true,
+					"reached": true,
+					"frames": used,
+					"frozen": _game_frozen,
+					"check": last,
+				}
+		return {
+			"ok": true,
+			"reached": false,
+			"frames": used,
+			"frozen": _game_frozen,
+			"check": last,
+			"hint": "Condition did not hold within max_frames. Raise max_frames or inspect runtime_state.",
+		}
+
+	var frames := 0
+	if args.has("step_ms"):
+		var ticks := maxi(1, int(ProjectSettings.get_setting("physics/common/physics_ticks_per_second", 60)))
+		var ms_per_frame := 1000.0 / float(ticks)
+		frames = clampi(ceili(float(args.get("step_ms", 0)) / ms_per_frame), 1, 3600)
+	else:
+		frames = clampi(int(args.get("step_frames", 0)), 0, 3600)
+
+	if frames > 0:
+		await _advance_frames(frames, physics)
+	return {
+		"ok": true,
+		"stepped_frames": frames,
+		"frozen": _game_frozen,
+		"paused": tree.paused,
+		"frame_type": "physics" if physics else "render",
+	}
+
+func _advance_frames(frames: int, physics: bool) -> void:
+	var tree := get_tree()
+	if tree == null:
+		return
+	tree.paused = false
+	for _i in frames:
+		if physics:
+			await tree.physics_frame
+		else:
+			await tree.process_frame
+	tree.paused = _game_frozen
+
+## Apply a frame-timed input timeline. Each step is
+## {at_frame, action|key, pressed, strength?}; steps on the same frame are a
+## valid combo. Frame numbers, not milliseconds, are the reproducible unit.
+func _input_sequence(args: Dictionary) -> Dictionary:
+	var raw_steps = args.get("steps", [])
+	if typeof(raw_steps) != TYPE_ARRAY or raw_steps.is_empty():
+		return {"ok": false, "error": "Missing 'steps' — pass [{at_frame:0, action:'jump', pressed:true}]."}
+
+	var steps: Array = []
+	for step in raw_steps:
+		if typeof(step) == TYPE_DICTIONARY:
+			steps.append(step.duplicate(true))
+	if steps.is_empty():
+		return {"ok": false, "error": "No valid step objects in 'steps'."}
+	steps.sort_custom(func(a, b): return int(a.get("at_frame", 0)) < int(b.get("at_frame", 0)))
+
+	var tree := get_tree()
+	if tree == null:
+		return {"ok": false, "error": "SceneTree unavailable"}
+
+	var max_frame := 0
+	for step in steps:
+		max_frame = maxi(max_frame, int(step.get("at_frame", 0)))
+
+	var was_frozen := _game_frozen
+	tree.paused = false
+	var applied: Array = []
+	var held: Dictionary = {}
+	var index := 0
+	for frame in range(max_frame + 1):
+		while index < steps.size() and int(steps[index].get("at_frame", 0)) <= frame:
+			var step: Dictionary = steps[index]
+			var normalized := _normalize_event_desc(step)
+			var event := _build_input_event(normalized)
+			if event != null:
+				Input.parse_input_event(event)
+				var step_type := str(normalized.get("type", "action"))
+				if step_type == "action":
+					held[str(normalized.get("action", ""))] = bool(normalized.get("pressed", true))
+				applied.append({
+					"at_frame": int(normalized.get("at_frame", 0)),
+					"type": step_type,
+					"pressed": bool(normalized.get("pressed", true)),
+					"action": str(normalized.get("action", "")),
+					"key": str(normalized.get("key", "")),
+				})
+			index += 1
+		await tree.physics_frame
+
+	var settle := clampi(int(args.get("settle_frames", 0)), 0, 600)
+	for _i in settle:
+		await tree.physics_frame
+
+	tree.paused = was_frozen
+	_game_frozen = was_frozen
+
+	var still_pressed: Array = []
+	for action in held.keys():
+		if held[action]:
+			still_pressed.append(action)
+
+	return {
+		"ok": true,
+		"completed": true,
+		"steps_applied": applied.size(),
+		"frames_elapsed": max_frame + 1 + settle,
+		"applied": applied,
+		"actions_pressed_at_end": still_pressed,
+	}
+
+## Structured snapshot of live game state. By default reads every node in the
+## `mcp_watch` group; a node can add a `_mcp_state()` dictionary for custom
+## fields. Output is sorted by path so two runs compare byte-for-byte.
+func _runtime_state(args: Dictionary) -> Dictionary:
+	var tree := get_tree()
+	if tree == null:
+		return {"ok": false, "error": "SceneTree unavailable"}
+
+	var requested = args.get("nodes", [])
+	var paths: Array = []
+	if typeof(requested) == TYPE_ARRAY:
+		for p in requested:
+			paths.append(str(p))
+	if paths.is_empty():
+		var group_name := str(args.get("group", "mcp_watch"))
+		for node in tree.get_nodes_in_group(group_name):
+			paths.append(str(node.get_path()))
+	paths.sort()
+
+	var entries: Array = []
+	for raw_path in paths:
+		var node := _find_node(tree, str(raw_path))
+		if node == null:
+			entries.append({"path": str(raw_path), "exists": false})
+			continue
+		var entry := {
+			"path": str(node.get_path()),
+			"class": node.get_class(),
+			"exists": true,
+		}
+		var available: Dictionary = {}
+		for prop in node.get_property_list():
+			available[str(prop.get("name", ""))] = true
+		for prop in ["visible", "position", "global_position", "rotation", "scale", "velocity", "is_on_floor"]:
+			if available.has(prop):
+				entry[prop] = VariantCodec.serialize_value(node.get(prop))
+		if node.has_method("_mcp_state"):
+			entry["state"] = VariantCodec.serialize_value(node.call("_mcp_state"))
+		entries.append(entry)
+
+	return {"ok": true, "count": entries.size(), "nodes": entries}
+
+## Save, list or run a deterministic scenario. A saved scenario is the
+## regression test: same input frames, same assertions, same result in CI.
+func _scenario(args: Dictionary) -> Dictionary:
+	var op := str(args.get("op", "")).to_lower()
+	match op:
+		"save":
+			return _scenario_save(args)
+		"list":
+			return _scenario_list()
+		"run":
+			return await _scenario_run(args)
+		_:
+			return {"ok": false, "error": "Unknown scenario op '%s'. Use save, list or run." % op}
+
+func _scenario_name(args: Dictionary) -> Array:
+	var name := str(args.get("name", "")).strip_edges()
+	var pattern := RegEx.create_from_string("^[A-Za-z0-9_-]{1,64}$")
+	if name.is_empty() or pattern.search(name) == null:
+		return ["", {"ok": false, "error": "Invalid scenario name. Use 1-64 letters, digits, '_' or '-'."}]
+	return [name, {}]
+
+func _scenario_save(args: Dictionary) -> Dictionary:
+	var named := _scenario_name(args)
+	if not named[1].is_empty():
+		return named[1]
+	var name: String = named[0]
+	var payload := {
+		"name": name,
+		"steps": args.get("steps", []),
+		"checks": args.get("checks", []),
+		"settle_frames": int(args.get("settle_frames", 0)),
+		"saved_at": Time.get_datetime_string_from_system(),
+	}
+	var dir_err := DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SCENARIO_DIR))
+	if dir_err != OK:
+		return {"ok": false, "error": "Cannot create scenario directory: " + SCENARIO_DIR}
+	var path := SCENARIO_DIR.path_join(name + ".json")
+	var handle := FileAccess.open(path, FileAccess.WRITE)
+	if handle == null:
+		return {"ok": false, "error": "Cannot write scenario: " + path}
+	handle.store_string(JSON.stringify(payload, "  "))
+	handle.close()
+	return {"ok": true, "path": path, "name": name, "message": "Scenario saved. Commit it to keep it as a regression test."}
+
+func _scenario_list() -> Dictionary:
+	var scenarios: Array = []
+	if DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(SCENARIO_DIR)):
+		for file in DirAccess.get_files_at(ProjectSettings.globalize_path(SCENARIO_DIR)):
+			if file.ends_with(".json"):
+				scenarios.append(SCENARIO_DIR.path_join(file))
+	scenarios.sort()
+	return {"ok": true, "count": scenarios.size(), "scenarios": scenarios}
+
+func _scenario_run(args: Dictionary) -> Dictionary:
+	var named := _scenario_name(args)
+	if not named[1].is_empty():
+		return named[1]
+	var name: String = named[0]
+	var path := SCENARIO_DIR.path_join(name + ".json")
+	if not FileAccess.file_exists(path):
+		return {"ok": false, "error": "Scenario not found: " + path}
+	var handle := FileAccess.open(path, FileAccess.READ)
+	var parsed = JSON.parse_string(handle.get_as_text())
+	handle.close()
+	if not parsed is Dictionary:
+		return {"ok": false, "error": "Scenario is not valid JSON: " + path}
+
+	var result := {"ok": true, "scenario": name, "path": path}
+	var steps = parsed.get("steps", [])
+	if typeof(steps) == TYPE_ARRAY and not steps.is_empty():
+		result["input"] = await _input_sequence({
+			"steps": steps,
+			"settle_frames": int(parsed.get("settle_frames", 0)),
+		})
+	var checks = parsed.get("checks", [])
+	if typeof(checks) == TYPE_ARRAY and not checks.is_empty():
+		result["checks"] = _assert_runtime({"checks": checks})
+		result["passed"] = bool(result["checks"].get("all_passed", false))
+	else:
+		result["passed"] = true
+	return result
+
+
+# =============================================================================
 func _find_node(tree: SceneTree, node_path: String) -> Node:
 	if node_path.begins_with("/"):
 		return tree.root.get_node_or_null(NodePath(node_path))

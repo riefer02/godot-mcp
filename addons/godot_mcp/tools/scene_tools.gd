@@ -82,7 +82,24 @@ func _instantiate_packed_scene_for_edit(packed: PackedScene, as_instance: bool =
 	return packed.instantiate(PackedScene.GEN_EDIT_STATE_MAIN)
 
 func _save_scene(scene_root: Node, scene_path: String) -> Dictionary:
-	"""Pack and save a scene. Returns error dict or empty on success."""
+	"""Pack and save a scene. Returns error dict or empty on success.
+
+	Every scene-mutating tool funnels through here, which makes it the one
+	place that can give the editor a real Ctrl+Z. The tool works on an
+	instantiated copy and writes the file, so the undo entry restores the
+	previous bytes and reloads the open scene — a file-level snapshot rather
+	than a node-level command, but it is the same undo stack the user already
+	uses, and it covers every tool at once.
+	"""
+	_last_save_attempted = true
+	var had_old_file := FileAccess.file_exists(scene_path)
+	var old_bytes := PackedByteArray()
+	if had_old_file:
+		var old_handle := FileAccess.open(scene_path, FileAccess.READ)
+		if old_handle:
+			old_bytes = old_handle.get_buffer(old_handle.get_length())
+			old_handle.close()
+
 	var packed = PackedScene.new()
 	var pack_result = packed.pack(scene_root)
 	if pack_result != OK:
@@ -96,7 +113,144 @@ func _save_scene(scene_root: Node, scene_path: String) -> Dictionary:
 		return {&"ok": false, &"error": "Failed to save scene: " + str(save_result)}
 
 	_refresh_and_reload(scene_path)
+
+	_last_save_undoable = _register_scene_undo(scene_path, had_old_file, old_bytes)
 	return {}
+
+## Set by the dispatcher immediately before a tool runs, so undo entries read
+## "MCP: add_node" instead of a generic label.
+var _action_context := "edit"
+var _last_save_undoable := false
+var _last_save_attempted := false
+
+func begin_action(tool_name: String) -> void:
+	_action_context = tool_name
+	_last_save_undoable = false
+	_last_save_attempted = false
+
+func last_save_undoable() -> bool:
+	return _last_save_undoable
+
+func last_op_saved() -> bool:
+	return _last_save_attempted
+
+func _register_scene_undo(scene_path: String, had_old_file: bool, old_bytes: PackedByteArray) -> bool:
+	if not _editor_plugin:
+		return false
+	var ei := _editor_plugin.get_editor_interface()
+	var edited := ei.get_edited_scene_root()
+	if not edited or edited.scene_file_path != scene_path:
+		return false
+
+	var new_bytes := PackedByteArray()
+	if FileAccess.file_exists(scene_path):
+		var handle := FileAccess.open(scene_path, FileAccess.READ)
+		if not handle:
+			return false
+		new_bytes = handle.get_buffer(handle.get_length())
+		handle.close()
+	if new_bytes == old_bytes:
+		return false
+
+	var manager: EditorUndoRedoManager = _editor_plugin.get_undo_redo()
+	if manager == null:
+		return false
+
+	manager.create_action(
+		"MCP: %s (%s)" % [_action_context, scene_path.get_file()],
+		UndoRedo.MERGE_DISABLE,
+		edited,
+		false
+	)
+	manager.add_do_method(self, "_restore_scene_bytes", scene_path, had_old_file, Marshalls.raw_to_base64(new_bytes))
+	manager.add_undo_method(self, "_restore_scene_bytes", scene_path, had_old_file, Marshalls.raw_to_base64(old_bytes))
+	# The write already happened; register the entry without running do again.
+	manager.commit_action(false)
+	return true
+
+func _restore_scene_bytes(scene_path: String, had_old_file: bool, bytes_b64: String) -> void:
+	var bytes := Marshalls.base64_to_raw(bytes_b64)
+	if not had_old_file and bytes.is_empty():
+		if FileAccess.file_exists(scene_path):
+			DirAccess.remove_absolute(scene_path)
+	else:
+		var handle := FileAccess.open(scene_path, FileAccess.WRITE)
+		if not handle:
+			push_error("[MCP] Undo could not write %s" % scene_path)
+			return
+		handle.store_buffer(bytes)
+		handle.close()
+	# Reloading the open scene while the undo manager is executing its action
+	# crashes the editor (observed in 4.7), so write now and refresh on the
+	# next idle frame instead.
+	call_deferred("_deferred_scene_reload", scene_path)
+
+func _deferred_scene_reload(scene_path: String) -> void:
+	_refresh_filesystem()
+	_reload_scene_in_editor(scene_path)
+
+# =============================================================================
+# undo / redo / history
+# =============================================================================
+## The EditorUndoRedoManager keeps one UndoRedo per open scene. Undo/redo and
+## "is there anything to undo" live on that object, not on the manager itself.
+func _active_undo_redo() -> UndoRedo:
+	if not _editor_plugin:
+		return null
+	var manager: EditorUndoRedoManager = _editor_plugin.get_undo_redo()
+	if manager == null:
+		return null
+	var ei := _editor_plugin.get_editor_interface()
+	var edited := ei.get_edited_scene_root()
+	var history_id := EditorUndoRedoManager.GLOBAL_HISTORY
+	if edited:
+		history_id = manager.get_object_history_id(edited)
+	return manager.get_history_undo_redo(history_id)
+
+func undo(_args: Dictionary) -> Dictionary:
+	var history := _active_undo_redo()
+	if history == null:
+		return {&"ok": false, &"error": "Editor undo history is not available"}
+	if not history.has_undo():
+		return {&"ok": true, &"undone": false, &"message": "Nothing to undo"}
+	var action := history.get_current_action_name()
+	history.undo()
+	return {
+		&"ok": true,
+		&"undone": true,
+		&"action": action,
+		&"can_undo": history.has_undo(),
+		&"can_redo": history.has_redo(),
+	}
+
+func redo(_args: Dictionary) -> Dictionary:
+	var history := _active_undo_redo()
+	if history == null:
+		return {&"ok": false, &"error": "Editor undo history is not available"}
+	if not history.has_redo():
+		return {&"ok": true, &"redone": false, &"message": "Nothing to redo"}
+	var action := history.get_current_action_name()
+	history.redo()
+	return {
+		&"ok": true,
+		&"redone": true,
+		&"action": action,
+		&"can_undo": history.has_undo(),
+		&"can_redo": history.has_redo(),
+	}
+
+func get_undo_history(_args: Dictionary) -> Dictionary:
+	var history := _active_undo_redo()
+	if history == null:
+		return {&"ok": false, &"error": "Editor undo history is not available"}
+	return {
+		&"ok": true,
+		&"can_undo": history.has_undo(),
+		&"can_redo": history.has_redo(),
+		&"current_action": history.get_current_action_name(),
+		&"history_count": history.get_history_count(),
+		&"hint": "Undo entries are created for edits to the scene currently open in the editor. File-level edits to other scenes are not added to the editor history.",
+	}
 
 func _find_node(scene_root: Node, node_path: String) -> Node:
 	if node_path == "." or node_path.is_empty():

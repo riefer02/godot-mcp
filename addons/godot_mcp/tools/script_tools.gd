@@ -6,6 +6,7 @@ class_name ScriptTools
 ##          create_folder, delete_file, rename_file
 
 var _editor_plugin: EditorPlugin = null
+const ScriptDiagnostics = preload("res://addons/godot_mcp/utils/script_diagnostics.gd")
 
 func set_editor_plugin(plugin: EditorPlugin) -> void:
 	_editor_plugin = plugin
@@ -105,7 +106,7 @@ func edit_script(args: Dictionary) -> Dictionary:
 
 	_refresh_filesystem()
 
-	return {
+	var result := {
 		&"ok": true,
 		&"path": path,
 		&"added": added,
@@ -113,6 +114,17 @@ func edit_script(args: Dictionary) -> Dictionary:
 		&"auto_applied": true,
 		&"message": "Applied edit to %s (+%d -%d lines)" % [path, added, removed]
 	}
+
+	if path.ends_with(".gd") and bool(args.get(&"validate", true)):
+		var diagnostics := ScriptDiagnostics.check(path)
+		result[&"valid"] = diagnostics[&"valid"]
+		result[&"diagnostics"] = diagnostics[&"diagnostics"]
+		result[&"diagnostics_status"] = "checked"
+		if not diagnostics[&"valid"]:
+			result[&"message"] = "Edit applied, but the script no longer compiles. Fix the diagnostics before running it."
+			result[&"validation_transcript"] = diagnostics[&"transcript"]
+
+	return result
 
 # =============================================================================
 # validate_script
@@ -130,25 +142,17 @@ func validate_script(args: Dictionary) -> Dictionary:
 	if not FileAccess.file_exists(path):
 		return {&"ok": false, &"error": "File not found: " + path}
 
-	# Parse the saved source in a separate engine. Compiling an anonymous copy
-	# of a class_name script in the live editor shares its global class cache
-	# and can disturb hot-reload state. --check-only never executes the script.
-	var output: Array = []
-	var arguments := PackedStringArray([
-		"--headless", "--path", ProjectSettings.globalize_path("res://"),
-		"--check-only", "--script", path,
-	])
-	var exit_code: int = OS.execute(OS.get_executable_path(), arguments, output, true)
-	var transcript: String = "\n".join(output)
-	var valid: bool = exit_code == 0 and not transcript.contains("SCRIPT ERROR:") \
-			and not transcript.contains("ERROR:")
+	# Parse the saved source in a separate engine. See script_diagnostics.gd
+	# for why this cannot run in the live editor.
+	var diagnostics := ScriptDiagnostics.check(path)
 	return {
 		&"ok": true,
-		&"valid": valid,
+		&"valid": diagnostics[&"valid"],
 		&"path": path,
-		&"exit_code": exit_code,
-		&"errors": [] if valid else [transcript.substr(0, 16000)],
-		&"message": "No syntax errors found" if valid else "Isolated script validation failed; see errors."
+		&"exit_code": diagnostics[&"exit_code"],
+		&"diagnostics": diagnostics[&"diagnostics"],
+		&"errors": [] if diagnostics[&"valid"] else [diagnostics[&"transcript"]],
+		&"message": "No syntax errors found" if diagnostics[&"valid"] else "Isolated script validation failed; see errors."
 	}
 
 func _collect_recent_script_errors(script_path: String) -> Array:

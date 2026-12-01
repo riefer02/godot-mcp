@@ -731,5 +731,29 @@ export const sceneTools: ToolDefinition[] = [
       },
       required: ['scene_path', 'from_node', 'signal', 'to_node', 'method']
     }
+  },
+  {
+    name: 'undo',
+    description: 'Undo the last editor action, including edits made by these tools. Scene tools write the file and register a matching undo entry when the edited scene is open in the editor; the tool result reports `undoable: true` when that happened. Edits to a scene that is not open are file-level and cannot be undone from here — use version control.',
+    inputSchema: {
+      type: 'object',
+      properties: {}
+    }
+  },
+  {
+    name: 'redo',
+    description: 'Redo the action last undone by `undo`. Same scope: only edits that were registered with the editor undo stack.',
+    inputSchema: {
+      type: 'object',
+      properties: {}
+    }
+  },
+  {
+    name: 'get_undo_history',
+    description: 'Read the editor undo state without changing it: whether undo/redo are available, the current action name, and how many history entries exist. Use this to decide whether Ctrl+Z will work before telling a user a change is reversible.',
+    inputSchema: {
+      type: 'object',
+      properties: {}
+    }
   }
 ];

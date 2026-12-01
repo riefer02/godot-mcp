@@ -136,6 +136,8 @@ export interface GodotReadyMessage {
   // helper. Older addons (pre-runtime support) omit this; we treat that as 'editor'.
   role?: 'editor' | 'runtime';
   started_at?: number;
+  /** Present on editor connections from addon v0.6+; true under --headless. */
+  headless?: boolean;
 }
 
 export interface ClientStatusMessage {

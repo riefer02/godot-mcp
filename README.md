@@ -1,10 +1,10 @@
 # Godot MCP
 
-**Give your AI assistant full access to the Godot editor.**
+**Give your AI assistant hands in the Godot editor — and evidence it can check.**
 
-Build games faster with Claude, Cursor, or any MCP-compatible AI — no copy-pasting, no context switching. AI reads, writes, and manipulates your scenes, scripts, nodes, and project settings directly.
+Build games faster with Claude, Cursor, Codex, or any MCP-compatible AI. The agent reads, writes, and manipulates your scenes, scripts, nodes, and project settings — then proves the change with numbers, deterministic playtests, and undoable edits.
 
-> Godot 4.x · Scene, script, and project tools · Interactive project visualizer · MIT license
+> Godot 4.x · 92 tools · Undoable scene edits · Deterministic playtests · Headless mode · MIT license
 
 ---
 
@@ -20,7 +20,11 @@ Inside the Godot editor, click the **AssetLib** tab at the top → search **"mcp
 
 Then go to **Project → Project Settings → Plugins** and enable the **Godot MCP** plugin.
 
-### 2. Add the server config to your AI client
+### 2. Connect your AI client
+
+**One click:** in Godot, open **Project → Tools → MCP: Connect an AI client…**, pick your client, then restart it. The plugin writes the entry for you and keeps a `.godot-mcp.bak` backup of any existing config. New entries default to the `core` tool profile (16 everyday tools, ~5k tokens) instead of all 91.
+
+Prefer to edit the file yourself? The snippets are below.
 
 **Claude Desktop** — Settings → Developer → Edit Config → open the config file and paste:
 
@@ -95,14 +99,16 @@ Hit **Restart Project** in the Godot editor. Check the **top-right corner** — 
 
 ### Tool Registry
 
-| Category | Tools | Examples |
-|----------|-------|---------|
-| **File Operations** | Registry-defined | Browse directories, read files, search project, create scripts |
-| **Scene Operations** | Registry-defined | Create scenes, add/remove/move nodes, set properties, assign meshes/materials, spatial placement, grounding |
-| **Editor View + Layout** | Registry-defined | Capture editor viewport screenshots, summarize collision-based room layouts, detect openings |
-| **Lighting + Navigation** | Registry-defined | Configure sunlight, inspect light diagnostics, bake navmeshes |
-| **Script + Project** | Registry-defined | Edit scripts, validate syntax, run scenes, inspect errors, manage settings/input |
-| **Visualization + Assets** | Registry-defined | Project graph visualizer, scene graph explorer, generate 2D sprites |
+92 tools across six groups. Only the everyday ones load by default; see [Tool profiles and code mode](#tool-profiles-and-code-mode).
+
+| Group | Tools | Examples |
+|-------|------:|---------|
+| **Files + scripts** | 10 | Read/search, create and edit scripts with diagnostics-on-write, rename, delete |
+| **Scene** | 38 | Create scenes, add/remove/move nodes, properties, signals, spatial placement, **undo/redo** |
+| **Editor** | 7 | Viewport capture, lighting, navigation baking, collision-room layout |
+| **Project** | 15 | Settings, input map, collision layers, autoloads, ClassDB, console/errors |
+| **Runtime** | 20 | Run/stop, screenshots, input sequences, probes, assertions, **deterministic clock**, saved scenarios |
+| **Assets** | 2 | SVG asset generation, project visualizer |
 
 For the exact current tool list and input schemas, see [docs/tool-catalog.md](./docs/tool-catalog.md).
 
@@ -145,6 +151,70 @@ to also get the frame inline as a real image the model can see. Frames are
 downscaled to 1568px on the long edge (where vision models clamp anyway) and
 oversized PNGs are refused with their path instead of being inlined.
 
+## Undo, not vibes
+
+Every scene edit made by the tools goes through the editor's own undo stack when the edited scene is open. The result reports `undoable: true`; `undo`, `redo` and `get_undo_history` are tools, so the agent can check whether Ctrl+Z will work before promising a change is reversible.
+
+Edits to a scene that is *not* open are file-level and report `undoable: false` — use version control for those. The plugin never pretends a change is reversible when it is not.
+
+## Deterministic playtests
+
+`wait` is a real-time sleep: it races the game. For anything that must reproduce, use frame time:
+
+```text
+game_time({freeze: true})
+input_sequence({steps: [
+  {at_frame: 0, action: "jump", pressed: true},
+  {at_frame: 6, action: "jump", pressed: false},
+  {at_frame: 6, action: "move_right", pressed: true}
+], settle_frames: 24})
+runtime_state({group: "mcp_watch"})
+assert_runtime({checks: [{kind: "property_equals", node_path: "Player", property: "is_on_floor", value: true}]})
+```
+
+- `game_time` freezes, steps N frames (or milliseconds), or steps until a condition holds.
+- `input_sequence` applies a timeline on exact frames; same-frame steps are a valid combo.
+- `runtime_state` returns sorted JSON — path, class, position, velocity, and any `_mcp_state()` dict.
+- `scenario` saves that timeline + checks under `res://.godot_mcp/scenarios/` and replays it. A passing scenario is a CI regression test; commit the JSON.
+
+Add nodes you care about to the `mcp_watch` group to include them in every state digest.
+
+## Tool profiles and code mode
+
+Every tool definition costs context on every turn, so the surface is filterable:
+
+| Setting | Effect |
+|---|---|
+| `GODOT_MCP_PROFILE=core` | Advertise 16 everyday tools (~5k tokens) |
+| `GODOT_MCP_PROFILE=full` | Advertise all 91 non-hidden tools (~20k tokens, default) |
+| `GODOT_MCP_GROUPS=scene,runtime` | Add whole groups to the current profile |
+| `GODOT_MCP_READ_ONLY=1` | Hide and refuse every mutating tool |
+
+Three meta-tools make a small surface workable without reconnecting:
+
+- `discover_tools({query})` searches the full registry, including tools that are not currently advertised.
+- `activate_group({name})` adds a group to `tools/list` and emits `tools/list_changed` for clients that support it.
+- `call_tools({calls: [...]})` runs up to 20 tool calls in one round trip. This is the batching part of "code mode" — one model turn instead of twenty — without shipping a JavaScript sandbox.
+
+See [docs/code-mode.md](./docs/code-mode.md) for the rationale and when to use each.
+
+## Headless mode
+
+If no editor is connected, the server can start one itself: give it a project with `--project /path/to/game` (or set `GODOT_MCP_PROJECT`), and it spawns `godot --headless --editor --path …` and connects to that. File, scene, node, script and project tools work; screenshots and UI probes degrade with clear errors.
+
+```json
+{
+  "mcpServers": {
+    "godot": {
+      "command": "npx",
+      "args": ["-y", "godot-mcp-server", "--project", "/absolute/path/to/game"]
+    }
+  }
+}
+```
+
+Set `GODOT_BIN` if `godot` is not on `PATH`, or `GODOT_MCP_AUTO_HEADLESS=0` to keep the server from spawning anything. When a desktop editor connects, the headless process is stopped automatically.
+
 ## Before you run the game
 
 `rescan_filesystem` blocks until Godot has finished importing, so **one call is
@@ -175,10 +245,11 @@ agents used to hammer it dozens of times per session.
 
 ## Current Limitations
 
-- **Local only** — runs on localhost, no remote connections
-- **Single connection** — one Godot instance at a time
-- **No undo** — changes save directly (use version control)
-- **AI is still limited in Godot knowledge** — it can't create 100% of the game alone, but it can help debug, write scripts, and tag along for the journey
+- **Local only** — binds loopback, no remote connections
+- **One editor per port** — many MCP clients can share it through the primary/proxy bridge, but two editors on one project need separate ports
+- **Undo covers the open scene** — edits to a scene that is not open are file-level (the result says `undoable: false`)
+- **Headless has no eyes** — screenshots and UI probes need a display; everything numeric still works
+- **AI is still limited in Godot knowledge** — it cannot create a whole game unaided, but it can debug, write scripts, and verify what it changed
 
 ---
 
@@ -232,9 +303,10 @@ editor's global class cache. A parser failure or child-process crash produces
 
 ```bash
 cd mcp-server
-npm test              # server-side: auth, result shaping, annotations, parity
+npm test              # server-side: auth, result shaping, annotations, tool surface, parity
 npm run check:parity  # TS registry vs Godot handler table vs guides
-npm run verify        # build + parity + tests
+npm run check:tokens  # core/full context budgets (fails CI if they grow)
+npm run verify        # build + parity + token budget + tests
 ```
 
 The GDScript checks run headlessly. `project.godot` in the repo root exists
@@ -244,11 +316,13 @@ solely to give them a project to run in — it is not a game:
 godot --headless --import
 
 # plain MainLoop — no editor
-godot --headless --script addons/godot_mcp/utils/test_parse.gd        # every script parses
+godot --headless --script addons/godot_mcp/utils/test_parse.gd        # every addon script parses
 godot --headless --script addons/godot_mcp/utils/test_paths.gd        # confine() rules
 godot --headless --script addons/godot_mcp/utils/test_tool_paths.gd   # tools actually gate
+godot --headless --script addons/godot_mcp/utils/test_client_config.gd # one-click client config writer
 godot --headless --script addons/godot_mcp/runtime/test_probes.gd     # probes and assertions
 godot --headless --script addons/godot_mcp/runtime/test_eval.gd       # eval lifetime/result contracts
+godot --headless --script addons/godot_mcp/runtime/test_scenarios.gd  # clock, input timeline, scenarios
 
 # loads the plugin for real, in an editor
 GODOT_MCP_SELFTEST=1 godot --headless --editor --quit-after 2500

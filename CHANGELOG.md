@@ -1,6 +1,34 @@
 # Changelog
 
-## [Unreleased]
+## [0.6.0] - 2026-12-01
+
+The release that makes the agent's work checkable: undo, diagnostics on write,
+deterministic clock and scenarios, a small default tool surface, one-click
+client setup, and a headless editor the server starts itself.
+
+### Added
+- **Undo/redo for scene edits** — every scene tool routes through `_save_scene`, which snapshots the previous `.tscn` and registers one `EditorUndoRedoManager` action when the edited scene is open. New `undo`, `redo` and `get_undo_history` tools; results carry `undoable: true|false`. Edits to a closed scene report `undoable: false` instead of pretending.
+- **One-click client setup** — Project → Tools → MCP: Connect an AI client… writes the config for Claude Code/Desktop, Cursor, VS Code, Windsurf, Gemini CLI, opencode, or copies the Codex command. Existing entries are merged, `.godot-mcp.bak` is kept, invalid JSON is refused, and new entries default to the `core` profile.
+- **Tool profiles and lazy groups** — `GODOT_MCP_PROFILE=core|full`, `GODOT_MCP_GROUPS=…`, `GODOT_MCP_READ_ONLY=1`. Core is 16 tools/~5k tokens; full is 91/~20k. CI enforces both budgets with `npm run check:tokens`.
+- **Discovery and batching meta-tools** — `discover_tools`, `activate_group` (emits `tools/list_changed`), and `call_tools` (up to 20 calls in one round trip). The pragmatic half of "code mode" without a JS sandbox; see `docs/code-mode.md`.
+- **Auto headless editor** — with `--project` / `GODOT_MCP_PROJECT`, the server spawns `godot --headless --editor` when nothing is connected, and stops it when a desktop editor arrives. `GODOT_BIN` overrides the binary; `GODOT_MCP_AUTO_HEADLESS=0` disables it.
+- **Diagnostics on write** — `create_script` and `edit_script` return `{valid, diagnostics: [{file, line, severity, message}], diagnostics_status}` in the same response. `validate_script` shares the same isolated `--check-only` path.
+- **Deterministic playtests** — `game_time` (freeze / step frames / step ms / step-until), `input_sequence` (frame-timed actions with `actions_pressed_at_end`), `runtime_state` (sorted JSON digests, `mcp_watch` group, `_mcp_state()`), and `scenario` (save/list/run under `res://.godot_mcp/scenarios/`).
+- **Test coverage** — `test_parse.gd` now discovers every `.gd` under `addons/` instead of a hard-coded list; new `test_client_config.gd` and `runtime/test_scenarios.gd`; the editor self-test covers undo/redo round trips and write diagnostics; new `tool-surface` vitest suite.
+
+### Changed
+- README rewritten around evidence: undo, deterministic playtests, profiles, headless mode, real tool counts, and an honest limitations section. `mcp-server/README.md` is now developer notes instead of a stale duplicate.
+- `3d-enhancement-prompt.md` (stale, referenced a different repository and 42 tools) removed.
+- `claude_desktop_config.json` now uses `npx` and the core profile.
+- `undo`, `redo`, `get_undo_history`, `game_time`, `input_sequence`, `runtime_state` and `scenario` added to the registry and parity check.
+
+### Fixed
+- `mcp_client.gd` now honours `GODOT_MCP_PORT` for a non-default bridge port, which is what lets the auto-spawned headless editor connect.
+- `assert_*` and `probe_*` tools are correctly annotated read-only, so read-only mode does not hide the verification tools.
+
+## 0.6.0 — additional changes
+
+The items below also landed between 0.5.0 and this release.
 
 ### Added
 - **Structured probes and assertions** — `probe_ui` (on-screen Control rects, visibility, tint, and overlapping sibling pairs), `probe_camera` (where Node3D targets land on screen, whether the camera is behind them, their distance), and `assert_runtime` (bounded `node_exists` / `node_visible` / `node_inside_viewport` / `rect_contains_point` / `text_matches` / `property_equals` / `group_count` / `no_errors` checks returning `{passed, actual, expected}`). These return small JSON instead of a multi-megabyte frame, which makes layout and behaviour verifiable by agents that cannot see images at all.

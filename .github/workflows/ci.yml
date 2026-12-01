@@ -38,6 +38,9 @@ jobs:
       - name: Tool surface parity (registry vs Godot handlers vs guides)
         run: npm run check:parity
 
+      - name: Tool surface stays inside its context budget
+        run: npm run check:tokens
+
       - name: Generated docs are up to date
         # docs/tool-catalog.md is generated from the tool definitions. If it
         # drifts, the committed copy no longer describes the shipped tools.
@@ -93,9 +96,15 @@ jobs:
       - name: Tools actually gate their paths
         run: |
           godot --headless --script addons/godot_mcp/utils/test_tool_paths.gd
+      - name: One-click client config writer
+        run: |
+          godot --headless --script addons/godot_mcp/utils/test_client_config.gd
       - name: Structured probes and assertions
         run: |
           godot --headless --script addons/godot_mcp/runtime/test_probes.gd
       - name: Runtime eval and isolated validation contracts
         run: |
           godot --headless --script addons/godot_mcp/runtime/test_eval.gd
+      - name: Deterministic clock, input timeline and scenarios
+        run: |
+          godot --headless --script addons/godot_mcp/runtime/test_scenarios.gd

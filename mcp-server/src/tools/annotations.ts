@@ -7,8 +7,8 @@
  * right is the difference between "auto-approve reads, confirm writes" and
  * "the agent silently rewrites the project".
  *
- * Annotations are derived from the tool name rather than hand-written on all
- * 82 tools: the prefixes below are stable, and a derived value that is wrong
+ * Annotations are derived from the tool name rather than hand-written on
+ * every tool: the prefixes below are stable, and a derived value that is wrong
  * for one tool is corrected by that tool's `annotationOverrides` in its own
  * module. Keeping the derivation in one file means a new tool gets sensible
  * annotations for free instead of silently defaulting to "unknown".
@@ -20,6 +20,7 @@ import type { ToolDefinition, ToolAnnotations } from '../types.js';
 const READ_ONLY_PREFIXES = [
   'get_', 'list_', 'read_', 'search_', 'find_', 'query_',
   'validate_', 'measure_', 'is_', 'map_', 'classdb_', 'summarize_',
+  'probe_', 'assert_',
 ];
 
 /** Exact tool names that read, despite not matching a read-only prefix. */
@@ -146,6 +147,30 @@ export function builtinToolAnnotations(name: string): ToolAnnotations {
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
+        openWorldHint: false,
+      };
+    case 'discover_tools':
+      return {
+        title: 'Discover tools',
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      };
+    case 'activate_group':
+      return {
+        title: 'Activate tool group',
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      };
+    case 'call_tools':
+      return {
+        title: 'Call tools in a batch',
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
         openWorldHint: false,
       };
     default:

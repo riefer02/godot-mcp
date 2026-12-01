@@ -1,8 +1,11 @@
 {
   "mcpServers": {
     "godot": {
-      "command": "node",
-      "args": ["/Users/tomeryud/godot-mcp/mcp-server/dist/index.js"]
+      "command": "npx",
+      "args": ["-y", "godot-mcp-server"],
+      "env": {
+        "GODOT_MCP_PROFILE": "core"
+      }
     }
   }
 }

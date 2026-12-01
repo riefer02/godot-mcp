@@ -111,11 +111,23 @@ These require a running Godot editor with the MCP plugin enabled.
 - [ ] Reconnects after MCP server restart
 
 ### Tool execution (spot check — pick 3-5 tools per release)
-- [ ] `get_godot_status` returns connection info
-- [ ] File tools: `list_dir`, `read_file`, `write_file`
-- [ ] Scene tools: `get_scene_tree`, `get_node_properties`
-- [ ] Script tools: `read_script`, `update_script`
+- [ ] `get_godot_status` returns connection info, `headless`, and `project_dir`
+- [ ] File tools: `list_dir`, `read_file`, `search_project`
+- [ ] Scene tools: `read_scene`, `add_node`, `get_node_properties`
+- [ ] Script tools: `create_script`, `edit_script`, `validate_script`
 - [ ] Project tools: `get_project_settings`, `map_project`
+
+### v0.6 features (manual)
+- [ ] **Undo:** open a scene, `add_node`, confirm `undoable: true` in the result, press Ctrl+Z in the editor — node is gone; `redo` restores it
+- [ ] **Undo, closed scene:** edit a scene that is not open — result says `undoable: false`
+- [ ] **Diagnostics:** `create_script` with a type error returns `valid: false` and a non-empty `diagnostics` array in the same response
+- [ ] **One-click config:** Project → Tools → MCP: Connect an AI client… writes the entry; an existing unrelated server survives; a `.godot-mcp.bak` exists
+- [ ] **Profiles:** `GODOT_MCP_PROFILE=core` advertises ~16+5 tools; `discover_tools` finds `set_mesh`; `activate_group("scene")` adds it to the list
+- [ ] **Read-only:** `GODOT_MCP_READ_ONLY=1` hides `add_node` and a direct call returns `code: READ_ONLY`
+- [ ] **Batching:** `call_tools` runs two read tools in one call and returns both results
+- [ ] **Headless:** start the server with `--project <game>` and no editor open; `get_godot_status` reports `connected: true, headless: true`; `list_dir` works; screenshots fail with a clear error
+- [ ] **Determinism:** freeze, run the same `input_sequence` twice, compare `runtime_state` digests — identical
+- [ ] **Scenario:** save a scenario, run it, then deliberately break the assertion and confirm it fails; commit the JSON and run it again from a clean checkout
 
 ### Multi-session
 - [ ] Second AI client connects as proxy
@@ -127,4 +139,6 @@ These require a running Godot editor with the MCP plugin enabled.
 ### Addon (only when `addons/godot_mcp/` changed)
 - [ ] Plugin enables/disables cleanly in Project Settings → Plugins
 - [ ] Plugin works on a fresh Godot project (no prior config)
-- [ ] Plugin works across Godot versions (4.2+)
+- [ ] Plugin works across Godot versions (4.3 and 4.7 tested)
+- [ ] Client dock menu appears under Project → Tools and writes a valid config
+- [ ] `GODOT_MCP_PORT=6599` is honoured by both a manual editor and the auto-spawned headless editor

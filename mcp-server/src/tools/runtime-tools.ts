@@ -103,4 +103,64 @@ export const runtimeTools: ToolDefinition[] = [
       required: ['node_path', 'method_name']
     }
   },
+  {
+    name: 'game_time',
+    description: 'Control the game clock for deterministic playtests. Freeze it, step an exact number of frames (or milliseconds), or step until an assertion holds. Unlike `wait` (a real-time sleep that races the game), this advances the simulation by a fixed amount, so the same sequence produces the same result on every machine. REQUIRES MCPRuntime. Typical loop: game_time({freeze:true}) -> runtime_eval/scenario setup -> input_sequence -> game_time({step_frames:30}) -> runtime_state/assert_runtime.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        freeze: { type: 'boolean', description: 'true pauses the game; false resumes it. Omit when stepping.' },
+        step_frames: { type: 'number', description: 'Advance exactly N frames (max 3600).' },
+        step_ms: { type: 'number', description: 'Advance roughly N ms, converted at the project physics tick rate. Prefer step_frames when timing matters.' },
+        step_until: {
+          type: 'object',
+          description: 'Advance one frame at a time until an assertion passes, e.g. {kind:"node_exists", node_path:"Boss"} or {kind:"group_count", group:"enemies", equals:3}. Uses the same kinds as assert_runtime.'
+        },
+        max_frames: { type: 'number', description: 'Cap for step_until (default 600, max 3600).' },
+        frame_type: { type: 'string', description: '"physics" (default) or "render". Physics is the reproducible choice for gameplay.' }
+      }
+    }
+  },
+  {
+    name: 'input_sequence',
+    description: 'Apply a frame-timed input timeline in one call. Each step fires on an exact frame, so a jump arc or combo is reproducible; separate send_input calls land on whatever frame the round trip happens to complete on. Steps: [{at_frame:0, action:"jump", pressed:true}, {at_frame:6, action:"jump", pressed:false}, {at_frame:6, action:"move_right", pressed:true}]. Same-frame steps are a valid combo. Returns actions_pressed_at_end so a held key is not left down. REQUIRES MCPRuntime.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        steps: {
+          type: 'array',
+          description: 'Timeline sorted by at_frame: [{at_frame, action|key, pressed, strength?}]. Uses the same descriptors as send_input.',
+          items: { type: 'object' }
+        },
+        settle_frames: { type: 'number', description: 'Frames to advance after the last step (default 0).' }
+      },
+      required: ['steps']
+    }
+  },
+  {
+    name: 'runtime_state',
+    description: 'Structured snapshot of live game state as JSON: one entry per node with path, class, visible, position/global_position/rotation/scale/velocity when present, plus a `state` dict if the node defines `_mcp_state()`. By default reads nodes in the `mcp_watch` group. Sorted by path, so two runs compare byte-for-byte. This is the cheap observation channel: most "what is happening?" questions need this, not a screenshot. REQUIRES MCPRuntime.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        nodes: { type: 'array', items: { type: 'string' }, description: 'Node paths to read. Omit to read every node in the group below.' },
+        group: { type: 'string', description: 'Group to read when nodes is omitted (default: mcp_watch).' }
+      }
+    }
+  },
+  {
+    name: 'scenario',
+    description: 'Save, list or run a deterministic regression scenario: a frame-timed input timeline plus assertions, stored as JSON under res://.godot_mcp/scenarios/. `save` writes one, `list` shows them, `run` replays the input and returns per-check pass/fail. A passing scenario is the CI test for a gameplay change — commit the JSON. REQUIRES MCPRuntime.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        op: { type: 'string', enum: ['save', 'list', 'run'], description: 'Operation to perform.' },
+        name: { type: 'string', description: 'Scenario name (letters, digits, _ and -). Required for save/run.' },
+        steps: { type: 'array', items: { type: 'object' }, description: 'For save: the input timeline (same shape as input_sequence.steps).' },
+        checks: { type: 'array', items: { type: 'object' }, description: 'For save: assertions to run after the input (same shape as assert_runtime.checks).' },
+        settle_frames: { type: 'number', description: 'For save: frames to advance after the last input step.' }
+      },
+      required: ['op']
+    }
+  }
 ];

@@ -29,11 +29,20 @@ import {
   McpError
 } from '@modelcontextprotocol/sdk/types.js';
 
-import { execSync } from 'child_process';
-import { readFileSync, realpathSync } from 'fs';
+import { execSync, spawn, type ChildProcess } from 'child_process';
+import { readFileSync, existsSync, statSync, realpathSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, resolve as resolvePath } from 'path';
-import { allTools, advertisedTools, toolExists } from './tools/index.js';
+import {
+  allTools,
+  toolExists,
+  getActiveTools,
+  activateToolGroup,
+  discoverTools,
+  isDispatchAllowed,
+  TOOL_GROUPS,
+  getToolSurface,
+} from './tools/index.js';
 import { deriveAnnotations, builtinToolAnnotations, requiresUserInteraction } from './tools/annotations.js';
 import { GodotBridge } from './godot-bridge.js';
 import { registerResources, GUIDES } from './resources.js';
@@ -76,11 +85,130 @@ const SHUTDOWN_DRAIN_MS = parseInt(process.env.GODOT_MCP_DRAIN_MS || '10000', 10
 const args = process.argv.slice(2);
 const noForce = args.includes('--no-force');
 
+function argValue(flag: string): string | undefined {
+  const idx = args.indexOf(flag);
+  if (idx >= 0 && idx + 1 < args.length) return args[idx + 1];
+  const inline = args.find((a) => a.startsWith(`${flag}=`));
+  return inline ? inline.slice(flag.length + 1) : undefined;
+}
+
+/**
+ * Project directory used for the optional auto-spawned headless editor.
+ * Explicit --project / GODOT_MCP_PROJECT wins, then the working directory if
+ * it looks like a Godot project.
+ */
+function resolveProjectDir(): string | undefined {
+  const explicit = argValue('--project') || process.env.GODOT_MCP_PROJECT;
+  const candidate = explicit ? resolvePath(explicit) : process.cwd();
+  try {
+    if (statSync(candidate).isDirectory() && existsSync(resolvePath(candidate, 'project.godot'))) {
+      return candidate;
+    }
+  } catch {
+    // fall through
+  }
+  return undefined;
+}
+
+let headlessEditor: ChildProcess | null = null;
+let headlessSpawnTimer: NodeJS.Timeout | null = null;
+let headlessWatchdog: NodeJS.Timeout | null = null;
+
+function clearHeadlessWatchdog(): void {
+  if (headlessWatchdog) {
+    clearInterval(headlessWatchdog);
+    headlessWatchdog = null;
+  }
+}
+
+/**
+ * Start a headless Godot editor when no editor is connected.
+ *
+ * This is the cheap headless story: instead of reimplementing .tscn editing in
+ * TypeScript, reuse the plugin that already knows how to do it. `--headless
+ * --editor` loads EditorPlugin and EditorInterface, so file, scene, node and
+ * script tools work; screenshots and UI probing degrade with clear errors.
+ */
+function maybeSpawnHeadlessEditor(): void {
+  if (process.env.GODOT_MCP_AUTO_HEADLESS === '0') return;
+  const projectDir = resolveProjectDir();
+  if (!projectDir) return;
+  if (headlessSpawnTimer || headlessEditor) return;
+
+  headlessSpawnTimer = setTimeout(() => {
+    headlessSpawnTimer = null;
+    if (godotBridge?.isConnected()) return;
+
+    const godotBin = process.env.GODOT_BIN || 'godot';
+    console.error(`[${SERVER_NAME}] No editor connected; starting headless editor for ${projectDir}`);
+    try {
+      headlessEditor = spawn(godotBin, ['--headless', '--editor', '--path', projectDir], {
+        stdio: 'ignore',
+        env: { ...process.env, GODOT_MCP_HEADLESS_CHILD: '1' },
+      });
+      headlessEditor.on('error', (err) => {
+        console.error(`[${SERVER_NAME}] Headless editor failed to start (${godotBin}): ${err.message}`);
+        headlessEditor = null;
+      });
+      headlessEditor.on('exit', (code, signal) => {
+        console.error(`[${SERVER_NAME}] Headless editor exited (code=${code ?? 'null'} signal=${signal ?? 'null'})`);
+        headlessEditor = null;
+        clearHeadlessWatchdog();
+      });
+
+      // If the project does not actually have the plugin enabled, Godot will
+      // run forever and never connect. Do not leave that process behind.
+      const spawnedAt = Date.now();
+      clearHeadlessWatchdog();
+      headlessWatchdog = setInterval(() => {
+        if (godotBridge?.isConnected()) {
+          clearHeadlessWatchdog();
+          return;
+        }
+        if (Date.now() - spawnedAt > 30_000) {
+          console.error(`[${SERVER_NAME}] Headless editor did not connect within 30s; stopping it. Is the godot_mcp plugin enabled in that project?`);
+          stopHeadlessEditor();
+        }
+      }, 2_000);
+    } catch (err) {
+      console.error(`[${SERVER_NAME}] Could not spawn headless editor:`, err);
+      headlessEditor = null;
+    }
+  }, 1500);
+}
+
+function stopHeadlessEditor(): void {
+  clearHeadlessWatchdog();
+  if (headlessSpawnTimer) {
+    clearTimeout(headlessSpawnTimer);
+    headlessSpawnTimer = null;
+  }
+  if (headlessEditor) {
+    headlessEditor.kill('SIGTERM');
+    headlessEditor = null;
+  }
+}
+
+process.on('exit', stopHeadlessEditor);
+
 // ---------------------------------------------------------------------------
 // Tool execution (shared logic used by both primary MCP handler & HTTP API)
 // ---------------------------------------------------------------------------
 
 let godotBridge: GodotBridge | null = null;
+/** Set once the stdio MCP server exists, so meta-tools can signal a list change. */
+let mcpServerRef: Server | null = null;
+/** Recursion guard for call_tools. */
+let toolCallDepth = 0;
+
+/** Builtin tools that are always advertised, regardless of profile. */
+const BUILTIN_TOOL_NAMES = new Set([
+  'get_godot_status',
+  'get_guide',
+  'discover_tools',
+  'activate_group',
+  'call_tools',
+]);
 
 async function executeToolCall(
   name: string,
@@ -143,7 +271,10 @@ async function executeToolCall(
           server_version: SERVER_VERSION,
           websocket_port: status.port,
           mode: status.connected ? 'live' : 'waiting',
+          headless: status.headless ?? null,
+          auto_headless_process: !!headlessEditor,
           project_path: status.projectPath || null,
+          project_dir: resolveProjectDir() || null,
           connected_at: status.connectedAt?.toISOString() || null,
           pending_requests: status.pendingRequests,
           message: status.connected
@@ -154,11 +285,170 @@ async function executeToolCall(
     };
   }
 
+  if (name === 'discover_tools') {
+    const query = typeof toolArgs.query === 'string' ? toolArgs.query : '';
+    const includeSchema = toolArgs.include_schema === true;
+    const limit = typeof toolArgs.limit === 'number' ? toolArgs.limit : 25;
+    const surface = getToolSurface();
+    return {
+      content: [{
+        type: 'text',
+        text: JSON.stringify({
+          ok: true,
+          profile: surface.profile,
+          read_only: surface.readOnly,
+          active_groups: surface.groups,
+          active_tools: getActiveTools().length,
+          groups: TOOL_GROUPS,
+          tools: discoverTools(query, includeSchema, limit),
+          hint: 'Call activate_group({name}) to add a whole group to tools/list, or call any discovered tool directly.',
+        }, null, 2),
+      }],
+    };
+  }
+
+  if (name === 'activate_group') {
+    const group = typeof toolArgs.name === 'string' ? toolArgs.name : '';
+    if (!group) {
+      return {
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            ok: false,
+            error: "Missing 'name'. Known groups: " + TOOL_GROUPS.map((g) => g.name).join(', '),
+            groups: TOOL_GROUPS,
+          }, null, 2),
+        }],
+        isError: true,
+      };
+    }
+    const activated = activateToolGroup(group);
+    if ('error' in activated) {
+      return {
+        content: [{ type: 'text', text: JSON.stringify({ ok: false, ...activated }, null, 2) }],
+        isError: true,
+      };
+    }
+    // Dynamic registration only reaches clients that process
+    // notifications/tools/list_changed. Clients that ignore it still have the
+    // tools dispatchable, and discover_tools always shows them.
+    try {
+      await mcpServerRef?.sendToolListChanged();
+    } catch (err) {
+      console.error(`[${SERVER_NAME}] tools/list_changed failed:`, err);
+    }
+    return {
+      content: [{
+        type: 'text',
+        text: JSON.stringify({
+          ok: true,
+          ...activated,
+          message: activated.already
+            ? `Group '${activated.name}' was already active.`
+            : `Group '${activated.name}' activated: ${activated.added.length} tool(s) added to tools/list.`,
+        }, null, 2),
+      }],
+    };
+  }
+
+  if (name === 'call_tools') {
+    const calls = Array.isArray(toolArgs.calls) ? toolArgs.calls : null;
+    if (!calls || calls.length === 0) {
+      return {
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            ok: false,
+            error: "Missing 'calls'. Pass {calls: [{tool: 'read_scene', args: {scene_path: 'res://main.tscn'}}]}.",
+          }, null, 2),
+        }],
+        isError: true,
+      };
+    }
+    if (calls.length > 20) {
+      return {
+        content: [{ type: 'text', text: JSON.stringify({ ok: false, error: 'At most 20 calls per batch.' }, null, 2) }],
+        isError: true,
+      };
+    }
+    if (toolCallDepth > 0) {
+      return {
+        content: [{ type: 'text', text: JSON.stringify({ ok: false, error: 'call_tools cannot be nested.' }, null, 2) }],
+        isError: true,
+      };
+    }
+
+    toolCallDepth += 1;
+    const results: Array<Record<string, unknown>> = [];
+    try {
+      for (const rawCall of calls) {
+        if (!rawCall || typeof rawCall !== 'object') continue;
+        const call = rawCall as { tool?: unknown; args?: unknown };
+        const innerName = typeof call.tool === 'string' ? call.tool : '';
+        const innerArgs = (call.args && typeof call.args === 'object')
+          ? call.args as Record<string, unknown>
+          : {};
+        if (!innerName) {
+          results.push({ tool: '', ok: false, error: 'Missing tool name' });
+          continue;
+        }
+        if (innerName === 'call_tools' || innerName === 'activate_group' || innerName === 'discover_tools') {
+          results.push({ tool: innerName, ok: false, error: 'Meta-tools cannot be batched.' });
+          continue;
+        }
+        try {
+          const inner = await executeToolCall(innerName, innerArgs);
+          const text = inner.content
+            .filter((b) => b.type === 'text')
+            .map((b) => (b as { text: string }).text)
+            .join('\n');
+          let parsed: unknown = text;
+          try { parsed = JSON.parse(text); } catch { /* keep text */ }
+          results.push({ tool: innerName, ok: !inner.isError, result: parsed });
+        } catch (err) {
+          results.push({
+            tool: innerName,
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+    } finally {
+      toolCallDepth -= 1;
+    }
+
+    return {
+      content: [{
+        type: 'text',
+        text: JSON.stringify({
+          ok: results.every((r) => r.ok !== false),
+          count: results.length,
+          results,
+        }, null, 2),
+      }],
+    };
+  }
+
   if (!toolExists(name)) {
     throw new McpError(
       ErrorCode.MethodNotFound,
       `Unknown tool: ${name}. Available tools: ${allTools.map(t => t.name).join(', ')}`
     );
+  }
+
+  if (!isDispatchAllowed(name)) {
+    return {
+      content: [{
+        type: 'text',
+        text: JSON.stringify({
+          ok: false,
+          error: `Read-only mode: '${name}' can modify the project, so it is disabled.`,
+          code: 'READ_ONLY',
+          hint: 'Unset GODOT_MCP_READ_ONLY (or restart without it) to allow writes. Read-only tools in discover_tools are still available.',
+        }, null, 2)
+      }],
+      isError: true
+    };
   }
 
   if (!godotBridge!.isConnected()) {
@@ -244,6 +534,7 @@ function createMcpServer(handleTool: ToolHandler): Server {
     { name: SERVER_NAME, version: SERVER_VERSION },
     { capabilities: { tools: {}, resources: {} } }
   );
+  mcpServerRef = server;
 
   registerResources(server);
 
@@ -275,11 +566,66 @@ function createMcpServer(handleTool: ToolHandler): Server {
       annotations: builtinToolAnnotations('get_guide')
     };
 
+    const discoverTool = {
+      name: 'discover_tools',
+      description: 'Search the full Godot MCP tool registry, including tools that are not currently advertised. Returns name, group, one-line description and whether the tool is active. Use activate_group to add a group to tools/list, or call a discovered tool directly. Start here when the surface looks too small.',
+      inputSchema: {
+        type: 'object' as const,
+        properties: {
+          query: { type: 'string' as const, description: 'Case-insensitive search over tool names, descriptions and groups. Omit to list everything.' },
+          include_schema: { type: 'boolean' as const, description: 'Include full input schemas. Verbose; use for one or two tools, not a broad search.' },
+          limit: { type: 'number' as const, description: 'Max results (default 25, max 100).' },
+        },
+        required: [] as string[],
+      },
+      annotations: builtinToolAnnotations('discover_tools'),
+    };
+
+    const activateGroupTool = {
+      name: 'activate_group',
+      description: `Add a whole tool group to tools/list for this session without reconnecting. Groups: ${TOOL_GROUPS.map((g) => g.name).join(', ')}. Clients that process notifications/tools/list_changed see the tools immediately; others can still call them or use call_tools.`,
+      inputSchema: {
+        type: 'object' as const,
+        properties: {
+          name: { type: 'string' as const, description: `Group name: ${TOOL_GROUPS.map((g) => g.name).join(', ')}.` },
+        },
+        required: ['name'] as string[],
+      },
+      annotations: builtinToolAnnotations('activate_group'),
+    };
+
+    const callToolsTool = {
+      name: 'call_tools',
+      description: 'Run up to 20 Godot tool calls in one round trip, sequentially. This is the batching half of "code mode": the model spends one tool call instead of N, and gets compact JSON back. Stops at nothing — every call is attempted; inspect ok on each result. Cannot call meta-tools or nest.',
+      inputSchema: {
+        type: 'object' as const,
+        properties: {
+          calls: {
+            type: 'array' as const,
+            description: 'Calls to run in order: [{tool: "read_scene", args: {scene_path: "res://main.tscn"}}].',
+            items: {
+              type: 'object' as const,
+              properties: {
+                tool: { type: 'string' as const, description: 'Tool name.' },
+                args: { type: 'object' as const, description: 'Arguments for that tool.' },
+              },
+              required: ['tool'] as string[],
+            },
+          },
+        },
+        required: ['calls'] as string[],
+      },
+      annotations: builtinToolAnnotations('call_tools'),
+    };
+
     return {
       tools: [
         connectionStatusTool,
         getGuideTool,
-        ...advertisedTools.map(tool => ({
+        discoverTool,
+        activateGroupTool,
+        callToolsTool,
+        ...getActiveTools().map(tool => ({
           name: tool.name,
           description: tool.description,
           inputSchema: tool.inputSchema,
@@ -389,9 +735,15 @@ async function startPrimary(): Promise<void> {
   godotBridge = new GodotBridge(WEBSOCKET_PORT, TOOL_TIMEOUT);
   setGodotBridge(godotBridge);
 
-  godotBridge.onConnectionChange((connected) => {
+  godotBridge.onConnectionChange((connected, info) => {
     if (connected) {
-      console.error(`[${SERVER_NAME}] Godot connected`);
+      console.error(`[${SERVER_NAME}] Godot connected${info?.headless ? ' (headless)' : ''}`);
+      // A desktop editor arrived; the auto-spawned headless one is redundant
+      // and would keep a second Godot process alive for no reason.
+      if (info && info.headless === false && headlessEditor) {
+        console.error(`[${SERVER_NAME}] Desktop editor connected; stopping auto-spawned headless editor`);
+        stopHeadlessEditor();
+      }
       cancelIdleShutdown();
       notifyClientStatus(); // send current client count immediately on connect
     } else {
@@ -408,6 +760,7 @@ async function startPrimary(): Promise<void> {
   try {
     await godotBridge.start();
     console.error(`[${SERVER_NAME}] WebSocket server listening on port ${WEBSOCKET_PORT}`);
+    maybeSpawnHeadlessEditor();
   } catch (error: unknown) {
     const err = error as NodeJS.ErrnoException;
     if (err.code === 'EADDRINUSE') {
@@ -460,7 +813,7 @@ async function startPrimary(): Promise<void> {
   }
   // Count what we actually advertise, so a proxy holding a stale tool list is
   // detected and replaced rather than silently missing a tool.
-  const httpServer = new PrimaryHttpServer(HTTP_PORT, SERVER_VERSION, executeToolCall, advertisedTools.length + 2, auth.token);
+  const httpServer = new PrimaryHttpServer(HTTP_PORT, SERVER_VERSION, executeToolCall, getActiveTools().length + BUILTIN_TOOL_NAMES.size, auth.token);
   httpServer.setClientCountChangeCallback(() => notifyClientStatus());
 
   try {
@@ -492,7 +845,7 @@ async function startPrimary(): Promise<void> {
     console.error(`[${SERVER_NAME}] ⚠️  HTTP server failed to start. Proxy clients will not work.`);
   }
 
-  console.error(`[${SERVER_NAME}] Available tools: ${advertisedTools.length + 2} advertised, ${allTools.length} dispatchable`);
+  console.error(`[${SERVER_NAME}] Available tools: ${getActiveTools().length + BUILTIN_TOOL_NAMES.size} advertised, ${allTools.length} dispatchable (profile=${getToolSurface().profile}${getToolSurface().readOnly ? ', read-only' : ''})`);
   console.error(`[${SERVER_NAME}] Waiting for Godot editor connection...`);
 
   // --- Connect stdio MCP transport ---
@@ -669,7 +1022,7 @@ async function main(): Promise<void> {
   const probe = await probeExistingServer(HTTP_PORT);
 
   if (probe.alive) {
-    const localToolCount = advertisedTools.length + 2; // +1 for get_godot_status, +1 for get_guide
+    const localToolCount = getActiveTools().length + BUILTIN_TOOL_NAMES.size;
     const primaryStale = probe.version !== SERVER_VERSION
       || (probe.toolCount != null && probe.toolCount !== localToolCount);
     if (primaryStale) {

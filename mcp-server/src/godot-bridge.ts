@@ -40,6 +40,10 @@ export const RUNTIME_ONLY_TOOLS = new Set<string>([
   'probe_ui',
   'probe_camera',
   'assert_runtime',
+  'game_time',
+  'input_sequence',
+  'runtime_state',
+  'scenario',
 ]);
 
 interface PendingRequest {
@@ -55,6 +59,8 @@ interface GodotInfo {
   projectPath?: string;
   connectedAt: Date;
   role: 'editor' | 'runtime';
+  /** True when the editor was started with --headless (no display). */
+  headless?: boolean;
 }
 
 type ConnectionCallback = (connected: boolean, info?: GodotInfo) => void;
@@ -227,12 +233,13 @@ export class GodotBridge {
           return;
         }
         if (!this.editor) {
-          this.editor = { ws, info: { connectedAt: new Date(), projectPath: message.project_path, role: 'editor' } };
+          this.editor = { ws, info: { connectedAt: new Date(), projectPath: message.project_path, role: 'editor', headless: message.headless === true } };
           assignedRole = 'editor';
           this.startPingLoop();
           this.notifyConnectionChange(true, this.editor.info);
         } else {
           this.editor.info.projectPath = message.project_path;
+          if (typeof message.headless === 'boolean') this.editor.info.headless = message.headless;
         }
         this.log('info', `Godot editor ready (project=${message.project_path})`);
         this.sendRuntimeStatusToEditor();
@@ -400,6 +407,7 @@ export class GodotBridge {
     runtimeConnected: boolean;
     projectPath?: string;
     connectedAt?: Date;
+    headless?: boolean;
     pendingRequests: number;
     port: number;
   } {
@@ -408,6 +416,7 @@ export class GodotBridge {
       runtimeConnected: this.isRuntimeConnected(),
       projectPath: this.editor?.info.projectPath,
       connectedAt: this.editor?.info.connectedAt,
+      headless: this.editor?.info.headless,
       pendingRequests: this.pendingRequests.size,
       port: this.port,
     };

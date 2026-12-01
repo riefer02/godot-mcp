@@ -73,6 +73,10 @@ export const fileTools: ToolDefinition[] = [
         content: {
           type: 'string',
           description: 'Full GDScript content to write to the file'
+        },
+        validate: {
+          type: 'boolean',
+          description: 'Run the isolated parser and return diagnostics in the same response (default true). Set false only for bulk generation where you will validate the whole set later.'
         }
       },
       required: ['path', 'content']

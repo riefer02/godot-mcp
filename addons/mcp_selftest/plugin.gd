@@ -75,5 +75,108 @@ func _run() -> void:
 	var probe = await ex.execute_tool("probe_ui", {})
 	_check(typeof(probe) == TYPE_DICTIONARY, "runtime tool returns a Dictionary with no game running")
 
+	await _check_undo_round_trip(ex)
+	await _check_write_diagnostics(ex)
+
 	print("--- %d checks, %d failures ---" % [_checks, _failures])
 	get_tree().quit(1 if _failures > 0 else 0)
+
+## A syntax error must arrive with the write, not after a second tool call.
+func _check_write_diagnostics(ex) -> void:
+	var path := "res://.godot_mcp_selftest_bad.gd"
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+	var created = await ex.execute_tool("create_script", {
+		"path": path,
+		"content": "extends Node\nfunc _ready():\n\tvar x: int = \"nope\"\n",
+	})
+	_check(typeof(created) == TYPE_DICTIONARY and created.get("ok") == true,
+		"create_script writes even when the code is bad", str(created.get("error", "")))
+	_check(typeof(created) == TYPE_DICTIONARY and created.get("valid") == false,
+		"create_script reports valid=false", str(created.get("valid")))
+	var diagnostics: Array = created.get("diagnostics", []) if typeof(created) == TYPE_DICTIONARY else []
+	_check(diagnostics.size() > 0, "create_script returns diagnostics", str(diagnostics.size()))
+
+	var abs := ProjectSettings.globalize_path(path)
+	if FileAccess.file_exists(abs):
+		DirAccess.remove_absolute(abs)
+
+## Verify the promise the README now makes: an edit to the open scene is one
+## editor undo step, and undo/redo actually restores the file.
+func _check_undo_round_trip(ex) -> void:
+	var path := "res://.godot_mcp_selftest_undo.tscn"
+	# Clean any leftover from a crashed previous run.
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+	var created = await ex.execute_tool("create_scene", {
+		"scene_path": path,
+		"root_node_type": "Node3D",
+		"root_node_name": "UndoRoot",
+	})
+	_check(typeof(created) == TYPE_DICTIONARY and created.get("ok") == true,
+		"undo fixture scene created", str(created.get("error", "")))
+	if typeof(created) != TYPE_DICTIONARY or created.get("ok") != true:
+		return
+
+	get_editor_interface().open_scene_from_path(path)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	var added = await ex.execute_tool("add_node", {
+		"scene_path": path,
+		"node_name": "UndoProbe",
+		"node_type": "Node3D",
+		"parent_path": ".",
+	})
+	_check(typeof(added) == TYPE_DICTIONARY and added.get("ok") == true,
+		"add_node succeeds", str(added.get("error", "")))
+	_check(typeof(added) == TYPE_DICTIONARY and added.get("undoable") == true,
+		"add_node reports undoable on the open scene", str(added.get("undoable")))
+	_check(_file_contains(path, "UndoProbe"), "node is present on disk after add")
+
+	var history = await ex.execute_tool("get_undo_history", {})
+	_check(typeof(history) == TYPE_DICTIONARY and history.get("can_undo") == true,
+		"undo history reports an available action", str(history))
+
+	var undone = await ex.execute_tool("undo", {})
+	_check(typeof(undone) == TYPE_DICTIONARY and undone.get("undone") == true,
+		"undo succeeds", str(undone.get("error", "")))
+	_check(not _file_contains(path, "UndoProbe"), "undo removed the node from disk")
+
+	var redone = await ex.execute_tool("redo", {})
+	_check(typeof(redone) == TYPE_DICTIONARY and redone.get("redone") == true,
+		"redo succeeds", str(redone.get("error", "")))
+	_check(_file_contains(path, "UndoProbe"), "redo restored the node")
+
+	# A scene that is not open must say so rather than pretend.
+	get_editor_interface().close_scene()
+	await get_tree().process_frame
+	var other_path := "res://.godot_mcp_selftest_other.tscn"
+	var other = await ex.execute_tool("create_scene", {
+		"scene_path": other_path,
+		"root_node_type": "Node3D",
+	})
+	var other_add = await ex.execute_tool("add_node", {
+		"scene_path": other_path,
+		"node_name": "NotOpen",
+		"node_type": "Node3D",
+	})
+	_check(typeof(other_add) == TYPE_DICTIONARY and other_add.get("ok") == true,
+		"edit to a closed scene still succeeds")
+	_check(typeof(other_add) == TYPE_DICTIONARY and other_add.get("undoable") == false,
+		"edit to a closed scene reports undoable=false", str(other_add.get("undoable")))
+
+	for p in [path, other_path]:
+		var abs := ProjectSettings.globalize_path(p)
+		if FileAccess.file_exists(abs):
+			DirAccess.remove_absolute(abs)
+
+func _file_contains(path: String, needle: String) -> bool:
+	var handle := FileAccess.open(path, FileAccess.READ)
+	if not handle:
+		return false
+	var text := handle.get_as_text()
+	handle.close()
+	return text.contains(needle)

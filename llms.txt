@@ -1,0 +1,53 @@
+# godot-mcp
+
+> MCP server that gives an AI agent hands in the Godot 4 editor and a way to prove its work: undoable scene edits, diagnostics on write, deterministic playtests, and numeric probes instead of screenshots.
+
+## Install
+
+1. Godot: AssetLib → search "mcp" → install "Godot AI Assistant tools MCP", then enable it in Project → Project Settings → Plugins.
+2. Client: in Godot, **Project → Tools → MCP: Connect an AI client…** and pick your client. Or add:
+
+```json
+{"mcpServers":{"godot":{"command":"npx","args":["-y","godot-mcp-server"]}}}
+```
+
+Node.js 20+. Godot 4.x. Localhost only, token-authenticated, no telemetry.
+
+## Start small, widen on demand
+
+- `GODOT_MCP_PROFILE=core` — 16 everyday tools, ~5k tokens.
+- `GODOT_MCP_PROFILE=full` — 91 tools, ~20k tokens (default).
+- `GODOT_MCP_GROUPS=scene,runtime` — add groups.
+- `GODOT_MCP_READ_ONLY=1` — hide and refuse writes.
+
+Meta-tools: `discover_tools` (search everything), `activate_group` (add a group live), `call_tools` (batch up to 20 calls in one turn).
+
+## The loop that works
+
+1. `read_scene` / `get_node_properties` / `search_project` — look first.
+2. `add_node` / `set_scene_node_property` / `edit_script` — change one thing. Scene edits return `undoable: true` when the scene is open.
+3. `create_script` / `edit_script` return `diagnostics` in the same response. Fix them before running.
+4. `run_scene({wait_for_runtime: true})` — launch.
+5. `probe_ui` / `probe_camera` / `assert_runtime` / `runtime_state` — verify with numbers.
+6. `game_time` + `input_sequence` — reproduce a gameplay moment frame-for-frame.
+7. `scenario({op:"save"})` — keep it as a regression test.
+8. `undo` if the edit was wrong; `get_undo_history` to check first.
+
+## Rules of thumb
+
+- Never edit a `.tscn` as text when a scene tool exists.
+- Prefer `probe_*` / `assert_runtime` over `take_screenshot`; use screenshots for art, colour and composition.
+- `runtime_eval` requires `confirm: true`; it runs arbitrary GDScript in the game.
+- Paths are confined to `res://` (and `user://` where appropriate).
+- Add nodes you care about to the `mcp_watch` group for `runtime_state`.
+
+## Headless / CI
+
+Pass `--project /abs/path` (or set `GODOT_MCP_PROJECT`) and the server starts `godot --headless --editor` itself when no editor is connected. File, scene, node, script, project and runtime numeric tools work; screenshots and UI probes need a display.
+
+## Docs
+
+- `README.md` — install, features, security.
+- `docs/code-mode.md` — profiles, discovery, batching, why no JS sandbox.
+- `docs/tool-catalog.md` — every tool and schema (generated).
+- `docs/competitive/` — market analysis and roadmap rationale.

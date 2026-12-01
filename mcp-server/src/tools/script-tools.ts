@@ -15,6 +15,10 @@ export const scriptTools: ToolDefinition[] = [
         edit: {
           type: 'object',
           description: 'Edit spec: {type: "snippet_replace", file: "res://path.gd", old_snippet: "old code", new_snippet: "new code", context_before: "line above", context_after: "line below"}. Keep old_snippet SMALL (1-10 lines).'
+        },
+        validate: {
+          type: 'boolean',
+          description: 'Run the isolated parser and return diagnostics in the same response (default true). Set false for rapid successive edits, then validate once at the end.'
         }
       },
       required: ['edit']
@@ -22,7 +26,7 @@ export const scriptTools: ToolDefinition[] = [
   },
   {
     name: 'validate_script',
-    description: 'Validate a GDScript file for syntax errors using Godot\'s built-in parser. Call after creating or modifying scripts to ensure they are error-free.',
+    description: 'Validate a GDScript file in an isolated headless engine and return {valid, diagnostics: [{file, line, severity, message}], errors}. create_script and edit_script already do this by default, so call this directly only for a file written outside those tools or to re-check after a manual change.',
     inputSchema: {
       type: 'object',
       properties: {

@@ -13,55 +13,56 @@ extends SceneTree
 ## `reload()` is the reliable signal — it returns ERR_PARSE_ERROR (43) — with
 ## `can_instantiate()` as a corroborating check.
 ##
+## The file list is discovered, not hard-coded: a hard-coded list is how
+## plugin.gd and mcp_client.gd went unchecked (a stray line-join in
+## mcp_client.gd parsed fine here and broke the whole plugin in the editor).
+##
 ## Run: godot --headless --script addons/godot_mcp/utils/test_parse.gd
-
-const SCRIPTS := [
-	"res://addons/godot_mcp/utils/paths.gd",
-	"res://addons/godot_mcp/utils/scene_tool_context.gd",
-	"res://addons/godot_mcp/utils/variant_codec.gd",
-	"res://addons/godot_mcp/tool_executor.gd",
-	"res://addons/godot_mcp/runtime/mcp_runtime.gd",
-	"res://addons/godot_mcp/runtime/test_eval.gd",
-	"res://addons/godot_mcp/tools/file_tools.gd",
-	"res://addons/godot_mcp/tools/script_tools.gd",
-	"res://addons/godot_mcp/tools/visualizer_tools.gd",
-	"res://addons/godot_mcp/tools/scene_tools.gd",
-	"res://addons/godot_mcp/tools/editor_scene_tools.gd",
-	"res://addons/godot_mcp/tools/editor_view_tools.gd",
-	"res://addons/godot_mcp/tools/layout_tools.gd",
-	"res://addons/godot_mcp/tools/lighting_tools.gd",
-	"res://addons/godot_mcp/tools/navigation_tools.gd",
-	"res://addons/godot_mcp/tools/project_tools.gd",
-	"res://addons/godot_mcp/tools/asset_tools.gd",
-	"res://addons/godot_mcp/tools/signal_tools.gd",
-]
 
 func _init() -> void:
 	var failed := 0
+	var scripts: Array[String] = []
+	_collect("res://addons", scripts)
+	scripts.sort()
 
-	for path in SCRIPTS:
-		var script = load(path)
+	for path in scripts:
+		# Reloading the script that is currently executing fails with
+		# "Cannot reload script while instances exist"; it has already parsed
+		# to get here, so skip it.
+		if path == "res://addons/godot_mcp/utils/test_parse.gd":
+			continue
+		var script: GDScript = load(path)
 		if script == null:
-			print("  FAIL  %s — could not be loaded at all" % path)
+			print("  FAIL  %s  <- load() returned null" % path)
 			failed += 1
 			continue
-
-		if not (script is GDScript):
-			print("  FAIL  %s — not a GDScript" % path)
-			failed += 1
-			continue
-
-		# The check that actually works. `reload()` re-parses from source and
-		# surfaces ERR_PARSE_ERROR, which `load()` does not.
-		var err: int = script.reload()
-		if err != OK:
-			print("  FAIL  %s — parse error %d (%s)" % [path, err, error_string(err)])
-			failed += 1
-		elif not script.can_instantiate():
-			print("  FAIL  %s — parsed but cannot instantiate" % path)
+		var reload_error := script.reload()
+		var instantiable := script.can_instantiate()
+		if reload_error != OK or not instantiable:
+			print("  FAIL  %s  <- reload=%s can_instantiate=%s" % [
+				path, error_string(reload_error), instantiable
+			])
 			failed += 1
 		else:
 			print("  ok    %s" % path)
 
-	print("\n%d scripts, %d parse failures" % [SCRIPTS.size(), failed])
+	print("\n%d scripts, %d parse failures" % [scripts.size(), failed])
 	quit(1 if failed > 0 else 0)
+
+func _collect(path: String, out: Array[String]) -> void:
+	var dir := DirAccess.open(path)
+	if dir == null:
+		return
+	dir.list_dir_begin()
+	var name := dir.get_next()
+	while name != "":
+		if name.begins_with("."):
+			name = dir.get_next()
+			continue
+		var full := path.path_join(name)
+		if dir.current_is_dir():
+			_collect(full, out)
+		elif name.ends_with(".gd"):
+			out.append(full)
+		name = dir.get_next()
+	dir.list_dir_end()

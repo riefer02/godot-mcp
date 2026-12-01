@@ -7,6 +7,7 @@ class_name FileTools
 const DEFAULT_MAX_BYTES := 200_000
 const DEFAULT_MAX_RESULTS := 200
 const MAX_TRAVERSAL_DEPTH := 20
+const ScriptDiagnostics = preload("res://addons/godot_mcp/utils/script_diagnostics.gd")
 const _SKIP_EXTENSIONS: Dictionary = {
 	".import": true, ".png": true, ".jpg": true, ".jpeg": true,
 	".webp": true, ".svg": true, ".ogg": true, ".wav": true,
@@ -292,12 +293,25 @@ func create_script(args: Dictionary) -> Dictionary:
 	# Refresh filesystem so Godot sees the new file
 	_refresh_filesystem()
 
-	return {
+	var result := {
 		&"ok": true,
 		&"path": path,
 		&"size_bytes": content.length(),
 		&"message": "Script created successfully"
 	}
+
+	# A syntax error should come back with the write, not after a second tool
+	# call. Default on for .gd; `validate: false` opts out for generated bulk.
+	if path.ends_with(".gd") and bool(args.get(&"validate", true)):
+		var diagnostics := ScriptDiagnostics.check(path)
+		result[&"valid"] = diagnostics[&"valid"]
+		result[&"diagnostics"] = diagnostics[&"diagnostics"]
+		result[&"diagnostics_status"] = "checked"
+		if not diagnostics[&"valid"]:
+			result[&"message"] = "Script created, but it does not compile. Fix the diagnostics before running it."
+			result[&"validation_transcript"] = diagnostics[&"transcript"]
+
+	return result
 
 func _refresh_filesystem() -> void:
 	"""Tell Godot to rescan the filesystem (fire-and-forget).

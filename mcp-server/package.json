@@ -1,6 +1,6 @@
 {
   "name": "godot-mcp-server",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "mcpName": "io.github.tomyud1/godot-mcp",
   "description": "MCP server for Godot game engine integration",
   "repository": {
@@ -19,7 +19,8 @@
   "scripts": {
     "build": "tsc && node scripts/build-visualizer.js && node scripts/generate-tool-catalog.js",
     "check:parity": "node scripts/check-tool-parity.mjs",
-    "verify": "npm run build && npm run check:parity && vitest run",
+    "check:tokens": "node scripts/tool-token-budget.mjs",
+    "verify": "npm run build && npm run check:parity && npm run check:tokens && vitest run",
     "build:visualizer": "node scripts/build-visualizer.js",
     "prepare": "npm run build",
     "start": "node dist/index.js",

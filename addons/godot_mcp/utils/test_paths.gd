@@ -69,12 +69,20 @@ func _init() -> void:
 	check("deny empty", MCPPaths.confine("", false).ok, false)
 	check("deny whitespace", MCPPaths.confine("   ", false).ok, false)
 	# Null bytes can truncate a path after validation. Only testable where the
-	# engine can actually represent one inside a String.
+	# engine can actually represent one inside a String: Godot 4.7 normalizes
+	# a runtime NUL to U+FFFD during string parsing, so the input cannot be
+	# built there at all.
 	var nul := String.chr(0)
-	if nul.is_empty():
-		skip("deny null byte", "this engine cannot represent a NUL in a String, so the input cannot be built")
+	var probe := "res://main.gd" + nul + ".png"
+	var has_real_nul := false
+	for i in probe.length():
+		if probe.unicode_at(i) == 0:
+			has_real_nul = true
+			break
+	if nul.is_empty() or not has_real_nul:
+		skip("deny null byte", "this engine normalizes NUL in a String, so the dangerous input cannot be built")
 	else:
-		check("deny null byte", MCPPaths.confine("res://main.gd" + nul + ".png", false).ok, false)
+		check("deny null byte", MCPPaths.confine(probe, false).ok, false)
 
 	# --- Normalization must not change the destination -------------------
 	check(
