@@ -734,23 +734,27 @@ export const sceneTools: ToolDefinition[] = [
   },
   {
     name: 'undo',
-    description: 'Undo the last editor action, including edits made by these tools. Scene tools write the file and register a matching undo entry when the edited scene is open in the editor; the tool result reports `undoable: true` when that happened. Edits to a scene that is not open are file-level and cannot be undone from here — use version control.',
+    description: 'Undo the last editor action. `scope: "auto"` (default) prefers the open scene when it has something to undo, otherwise the global history; `"scene"` or `"global"` target one explicitly. Scene tools register an action when the edited scene is open (result `undoable: true`); create/delete/rename/edit file tools register in the global history.',
     inputSchema: {
       type: 'object',
-      properties: {}
+      properties: {
+        scope: { type: 'string', enum: ['auto', 'scene', 'global'], description: 'History to undo (default auto).' }
+      }
     }
   },
   {
     name: 'redo',
-    description: 'Redo the action last undone by `undo`. Same scope: only edits that were registered with the editor undo stack.',
+    description: 'Redo the action last undone. Same scope rules as `undo`.',
     inputSchema: {
       type: 'object',
-      properties: {}
+      properties: {
+        scope: { type: 'string', enum: ['auto', 'scene', 'global'], description: 'History to redo (default auto).' }
+      }
     }
   },
   {
     name: 'get_undo_history',
-    description: 'Read the editor undo state without changing it: whether undo/redo are available, the current action name, and how many history entries exist. Use this to decide whether Ctrl+Z will work before telling a user a change is reversible.',
+    description: 'Read the editor undo state without changing it: per-history can_undo/can_redo/current action/history count for the open scene and the global (file) history, plus the auto-selected values. Use it before telling a user a change is reversible.',
     inputSchema: {
       type: 'object',
       properties: {}

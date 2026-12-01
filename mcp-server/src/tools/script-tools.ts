@@ -26,7 +26,7 @@ export const scriptTools: ToolDefinition[] = [
   },
   {
     name: 'validate_script',
-    description: 'Validate a script and return {valid, diagnostics: [{file, line, severity, message}], diagnostics_status, errors}. GDScript runs through an isolated headless parser; C# runs the project\'s real `dotnet build` (and reports diagnostics_status "not_checked" with a reason when dotnet or a .csproj is missing). create_script and edit_script already do this by default, so call this directly only for a file written outside those tools or to re-check after a manual change.',
+    description: 'Validate a script and return {valid, diagnostics: [{file, line, severity, message}], diagnostics_status, errors}. GDScript runs through an isolated headless parser; C# runs the project\'s real `dotnet build` and filters diagnostics to this file (plus project_build_ok and other_error_count). Missing dotnet or a .csproj returns diagnostics_status "not_checked" with a reason. create_script and edit_script already do this by default, so call this directly only for a file written outside those tools or to re-check after a manual change.',
     inputSchema: {
       type: 'object',
       properties: {

@@ -157,7 +157,9 @@ oversized PNGs are refused with their path instead of being inlined.
 
 Every scene edit made by the tools goes through the editor's own undo stack when the edited scene is open. The result reports `undoable: true`; `undo`, `redo` and `get_undo_history` are tools, so the agent can check whether Ctrl+Z will work before promising a change is reversible.
 
-Edits to a scene that is *not* open are file-level and report `undoable: false` — use version control for those. The plugin never pretends a change is reversible when it is not.
+File operations — `create_script`, `edit_script`, `delete_file`, `rename_file` — register in the editor's **global** history. `undo` and `redo` take `scope: "auto" | "scene" | "global"`; `get_undo_history` reports both stacks separately.
+
+Edits to a scene that is *not* open report `undoable: false` for the scene stack (there is no per-scene history), but the file write itself is still recoverable from the global history. The plugin never pretends a change is reversible when it is not.
 
 ## Deterministic playtests
 
@@ -269,7 +271,7 @@ agents used to hammer it dozens of times per session.
 
 - **Local only** — binds loopback, no remote connections
 - **One editor per port** — many MCP clients can share it through the primary/proxy bridge, but two editors on one project need separate ports
-- **Undo covers the open scene** — edits to a scene that is not open are file-level (the result says `undoable: false`)
+- **Scene undo is per open scene** — edits to a scene that is not open report `undoable: false`; the file operation itself is still in the global history (`scope: "global"`)
 - **Save before an agent edits** — scene tools read the saved `.tscn` and reload the open scene; save the scene in the editor first so unsaved changes are not replaced
 - **Headless has no eyes** — screenshots and UI probes need a display; everything numeric still works
 - **AI is still limited in Godot knowledge** — it cannot create a whole game unaided, but it can debug, write scripts, and verify what it changed
@@ -300,9 +302,10 @@ export GODOT_MCP_TOKEN="$(openssl rand -hex 32)"
 
 Agent-supplied file paths are confined to `res://` (and `user://` where it
 makes sense); `..` traversal and absolute paths outside the project are
-rejected across every tool that takes a path. This is lexical — it does not
-resolve symlinks, so a symlink you placed inside the project can still point
-outside it.
+rejected across every tool that takes a path. Symlinks are resolved segment by
+segment, so a link inside the project that points outside it is rejected; the
+allowed roots are resolved too, so a project reached through a symlink still
+works.
 
 Screenshots (`take_editor_viewport_screenshot`) accept `res://`, `user://`, and
 relative paths by default. Absolute paths require an explicit
@@ -345,6 +348,7 @@ godot --headless --script addons/godot_mcp/utils/test_tool_paths.gd   # tools ac
 godot --headless --script addons/godot_mcp/utils/test_client_config.gd # one-click client config writer
 godot --headless --script addons/godot_mcp/utils/test_authoring.gd    # theme/animation/tilemap/particles round trip
 godot --headless --script addons/godot_mcp/utils/test_analysis.gd     # scene diff and impact search
+godot --headless --script addons/godot_mcp/utils/test_csharp.gd       # C# diagnostics with a fake dotnet
 godot --headless --script addons/godot_mcp/runtime/test_probes.gd     # probes and assertions
 godot --headless --script addons/godot_mcp/runtime/test_eval.gd       # eval lifetime/result contracts
 godot --headless --script addons/godot_mcp/runtime/test_scenarios.gd  # clock, input timeline, scenarios

@@ -54,6 +54,12 @@ func _make_scenes() -> void:
 		var sprite := Sprite2D.new()
 		sprite.name = "Sprite2D"
 		sprite.position = pair[1]
+		var material := CanvasItemMaterial.new()
+		if pair[0] == TO_SCENE:
+			material.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+		sprite.material = material
+		if pair[0] == TO_SCENE:
+			sprite.z_index = 3
 		root.add_child(sprite)
 		sprite.owner = root
 		if pair[2]:
@@ -108,6 +114,22 @@ func _test_scene_diff(analysis) -> void:
 					position_changed = true
 	_check(position_changed, "detects the changed Sprite2D position", str(changed))
 
+	# "all" mode includes stored properties the key list deliberately omits.
+	var full = analysis.scene_diff({"from": FROM_SCENE, "to": TO_SCENE, "mode": "all"})
+	_check(full.get("mode") == "all", "scene_diff reports all mode", str(full.get("mode")))
+	var full_changed: Array = full.get("changed", [])
+	var found_z := false
+	var found_inline_material := false
+	for node in full_changed:
+		if str(node.get("path", "")).ends_with("Sprite2D"):
+			for prop in node.get("properties", []):
+				if prop.get("property", "") == "z_index":
+					found_z = true
+				if prop.get("property", "") == "material":
+					found_inline_material = true
+	_check(found_z, "all mode detects z_index", str(full_changed))
+	_check(found_inline_material, "all mode detects an inline material change", str(full_changed))
+
 func _test_impact(analysis) -> void:
 	var by_path = analysis.impact_analysis({"path": TARGET_SCRIPT})
 	_check(by_path.get("ok", false), "impact_analysis by path succeeds", str(by_path.get("error", "")))
@@ -127,6 +149,15 @@ func _test_impact(analysis) -> void:
 		if str(hit.get("file", "")) == TARGET_SCRIPT:
 			found_target = true
 	_check(found_target, "symbol impact finds _ready in the target script", str(symbol_hits.size()))
+
+	# Pagination must not lose hits.
+	var page1 = analysis.impact_analysis({"symbol": "_ready", "limit": 1})
+	_check(page1.get("ok", false) and page1.get("hits", []).size() == 1, "page 1 returns one hit", str(page1.get("returned")))
+	_check(page1.get("has_more") == true and page1.get("next_offset") != null, "page 1 reports more", str(page1.get("next_offset")))
+	var page2 = analysis.impact_analysis({"symbol": "_ready", "limit": 1, "offset": int(page1.get("next_offset"))})
+	_check(page2.get("ok", false) and page2.get("hits", []).size() >= 1, "page 2 returns the next hit", str(page2.get("returned")))
+	_check(str(page2.get("hits", [{}])[0].get("text", "")) != str(page1.get("hits", [{}])[0].get("text", "")) or str(page2.get("hits", [{}])[0].get("file", "")) != str(page1.get("hits", [{}])[0].get("file", "")),
+		"page 2 is a different hit", str(page2.get("hits")))
 
 func _cleanup() -> void:
 	for path in [FROM_SCENE, TO_SCENE, TARGET_SCRIPT, REF_SCRIPT, REF_SCENE]:

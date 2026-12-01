@@ -132,9 +132,11 @@ These require a running Godot editor with the MCP plugin enabled.
 - [ ] **Animation:** create a player and clip, add a position track with two keys, reopen — the track and keys survive
 - [ ] **Tilemap:** create a TileSet from a texture, add a TileMapLayer, set/fill cells, reopen — cells survive
 - [ ] **Particles:** create a fire preset, set amount=64, reopen — amount and material survive
-- [ ] **C#:** with dotnet installed, a `.cs` type error returns `valid:false` with CS diagnostics; without dotnet it returns `not_checked` and a reason
-- [ ] **Scene diff:** compare a scene before/after a node move — one changed property, no false resource-id churn
-- [ ] **Impact:** `impact_analysis` on a script path lists the scenes/scripts that preload it
+- [ ] **C#:** with dotnet installed, a `.cs` type error returns `valid:false` with CS diagnostics; without dotnet it returns `not_checked` and a reason; an unrelated project error leaves the file `valid:true` with `other_error_count > 0`
+- [ ] **Scene diff:** compare a scene before/after a node move — one changed property, no false resource-id churn; `mode:"all"` catches a `z_index` change the key mode ignores
+- [ ] **Impact:** `impact_analysis` on a script path lists the scenes/scripts that preload it; `limit:1` + `next_offset` paginates without losing hits
+- [ ] **File undo:** create/edit/rename/delete a script, then `undo({scope:"global"})` restores it and `redo` reapplies it
+- [ ] **Symlink confinement:** create `res://link_out` → `/tmp`; `read_file` on `res://link_out/x` is refused
 
 ### Multi-session
 - [ ] Second AI client connects as proxy

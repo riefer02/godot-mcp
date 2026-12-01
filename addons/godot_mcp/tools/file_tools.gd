@@ -16,6 +16,10 @@ const _SKIP_EXTENSIONS: Dictionary = {
 }
 
 var _editor_plugin: EditorPlugin = null
+var _file_undo: Object = null
+
+func set_file_undo(file_undo: Object) -> void:
+	_file_undo = file_undo
 
 func set_editor_plugin(plugin: EditorPlugin) -> void:
 	_editor_plugin = plugin
@@ -290,6 +294,10 @@ func create_script(args: Dictionary) -> Dictionary:
 	file.store_string(content)
 	file.close()
 
+	# Make creation recoverable from the editor's global undo history.
+	if _file_undo and _file_undo.has_method("register_create"):
+		_file_undo.register_create(path, Marshalls.raw_to_base64(content.to_utf8_buffer()))
+
 	# Refresh filesystem so Godot sees the new file
 	_refresh_filesystem()
 
@@ -315,6 +323,8 @@ func create_script(args: Dictionary) -> Dictionary:
 		result[&"valid"] = diagnostics[&"valid"]
 		result[&"diagnostics"] = diagnostics[&"diagnostics"]
 		result[&"diagnostics_status"] = diagnostics[&"diagnostics_status"]
+		result[&"project_build_ok"] = diagnostics.get(&"project_build_ok", false)
+		result[&"other_error_count"] = diagnostics.get(&"other_error_count", 0)
 		if diagnostics.has(&"reason"):
 			result[&"diagnostics_reason"] = diagnostics[&"reason"]
 		if not diagnostics[&"valid"]:

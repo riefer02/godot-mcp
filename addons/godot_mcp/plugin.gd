@@ -6,6 +6,7 @@ extends EditorPlugin
 const MCPClientScript = preload("res://addons/godot_mcp/mcp_client.gd")
 const ToolExecutorScript = preload("res://addons/godot_mcp/tool_executor.gd")
 const ClientConfig = preload("res://addons/godot_mcp/utils/client_config.gd")
+const FileUndoScript = preload("res://addons/godot_mcp/utils/file_undo.gd")
 const CLIENT_MENU_ITEM := "MCP: Connect an AI client…"
 
 const MCP_RUNTIME_AUTOLOAD_NAME := "MCPRuntime"
@@ -17,6 +18,7 @@ var _status_label: Label
 var _client_dialog: AcceptDialog
 var _client_status_label: Label
 var _client_menu_added := false
+var _file_undo: Node
 
 func _enter_tree() -> void:
 	print("[Godot MCP] Plugin loading...")
@@ -26,11 +28,18 @@ func _enter_tree() -> void:
 	_mcp_client.name = "MCPClient"
 	add_child(_mcp_client)
 
+	# Create the global file-undo bridge before the executor wires its tools.
+	_file_undo = FileUndoScript.new()
+	_file_undo.name = "FileUndo"
+	add_child(_file_undo)
+	_file_undo.setup(self)
+
 	# Create tool executor
 	_tool_executor = ToolExecutorScript.new()
 	_tool_executor.name = "ToolExecutor"
 	add_child(_tool_executor)  # _ready() runs here, creating child tools
 	_tool_executor.set_editor_plugin(self)  # Now _visualizer_tools exists
+	_tool_executor.set_file_undo(_file_undo)
 	if _tool_executor.has_method("set_mcp_client"):
 		_tool_executor.set_mcp_client(_mcp_client)
 
@@ -71,6 +80,10 @@ func _exit_tree() -> void:
 
 	if _tool_executor:
 		_tool_executor.queue_free()
+
+	if _file_undo:
+		_file_undo.queue_free()
+		_file_undo = null
 
 	if _status_label:
 		remove_control_from_container(EditorPlugin.CONTAINER_TOOLBAR, _status_label)

@@ -28,6 +28,11 @@ class ConfinementResult extends RefCounted:
 ## deliberately placed inside the project can still point outside — that is
 ## an accepted limitation, since planting one requires local write access
 ## already.
+## Cached resolved allowed roots. The project root does not move during a
+## process, and resolving it segment-by-segment on every path check was pure
+## overhead.
+static var _root_cache: Dictionary = {}
+
 static func confine(raw_path: String, allow_user_dir: bool = true) -> ConfinementResult:
 	var result := ConfinementResult.new()
 
@@ -66,10 +71,13 @@ static func confine(raw_path: String, allow_user_dir: bool = true) -> Confinemen
 		allowed_roots.append("user://")
 
 	for root in allowed_roots:
-		var root_abs := ProjectSettings.globalize_path(root)
+		var root_abs: String = _root_cache.get(root, "")
+		if root_abs.is_empty():
+			root_abs = _resolve_symlinks(ProjectSettings.globalize_path(root))
+			_root_cache[root] = root_abs
 		if root_abs.is_empty():
 			continue
-		var target_abs := ProjectSettings.globalize_path(normalized)
+		var target_abs := _resolve_symlinks(ProjectSettings.globalize_path(normalized))
 		if target_abs.is_empty():
 			continue
 		if _is_within(target_abs, root_abs):
@@ -82,6 +90,47 @@ static func confine(raw_path: String, allow_user_dir: bool = true) -> Confinemen
 		% [" and user://" if allow_user_dir else "", raw_path]
 	)
 	return result
+
+## Resolve symlinks one segment at a time. `globalize_path` is lexical, so a
+## link inside the project pointing outside it would otherwise pass the
+## prefix check. Both the root and the target are resolved, so a project that
+## is itself reached through a symlink (e.g. /tmp → /private/tmp) still works.
+##
+## Non-existent trailing segments are left as-is: that is the normal case for
+## a write to a new file, and the parent chain is what matters.
+static func _resolve_symlinks(abs_path: String, depth: int = 0) -> String:
+	if abs_path.is_empty():
+		return abs_path
+	if depth > 32:
+		return abs_path
+
+	var normalized := abs_path.replace("\\", "/")
+	var prefix := ""
+	var rest := normalized
+	if normalized.length() >= 2 and normalized[1] == ":":
+		prefix = normalized.substr(0, 2)
+		rest = normalized.substr(2)
+	if rest.begins_with("/"):
+		rest = rest.substr(1)
+
+	var current := prefix + "/" if not prefix.is_empty() else "/"
+	var parts := rest.split("/", false)
+	for part in parts:
+		if part == "." or part.is_empty():
+			continue
+		if part == "..":
+			current = current.get_base_dir() if current != "/" else "/"
+			continue
+		var candidate := current.path_join(part)
+		var parent_dir := DirAccess.open(current)
+		if parent_dir != null and parent_dir.is_link(part):
+			var target := parent_dir.read_link(part)
+			if not target.begins_with("/") and not (target.length() >= 2 and target[1] == ":"):
+				target = current.path_join(target)
+			current = _resolve_symlinks(target.simplify_path(), depth + 1)
+		else:
+			current = candidate
+	return current.simplify_path()
 
 ## Collapse "." and ".." without touching the filesystem.
 ## A leading ".." is preserved so the caller can detect an escape.

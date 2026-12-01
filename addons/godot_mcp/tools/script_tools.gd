@@ -6,7 +6,11 @@ class_name ScriptTools
 ##          create_folder, delete_file, rename_file
 
 var _editor_plugin: EditorPlugin = null
+var _file_undo: Object = null
 const ScriptDiagnostics = preload("res://addons/godot_mcp/utils/script_diagnostics.gd")
+
+func set_file_undo(file_undo: Object) -> void:
+	_file_undo = file_undo
 
 func set_editor_plugin(plugin: EditorPlugin) -> void:
 	_editor_plugin = plugin
@@ -98,6 +102,13 @@ func edit_script(args: Dictionary) -> Dictionary:
 	file.store_string(new_content)
 	file.close()
 
+	if _file_undo and _file_undo.has_method("register_edit"):
+		_file_undo.register_edit(
+			path,
+			Marshalls.raw_to_base64(original_content.to_utf8_buffer()),
+			Marshalls.raw_to_base64(new_content.to_utf8_buffer())
+		)
+
 	# Count changes
 	var old_lines := old_snippet.split("\n")
 	var new_lines := new_snippet.split("\n")
@@ -128,6 +139,8 @@ func edit_script(args: Dictionary) -> Dictionary:
 		result[&"valid"] = diagnostics[&"valid"]
 		result[&"diagnostics"] = diagnostics[&"diagnostics"]
 		result[&"diagnostics_status"] = diagnostics[&"diagnostics_status"]
+		result[&"project_build_ok"] = diagnostics.get(&"project_build_ok", false)
+		result[&"other_error_count"] = diagnostics.get(&"other_error_count", 0)
 		if diagnostics.has(&"reason"):
 			result[&"diagnostics_reason"] = diagnostics[&"reason"]
 		if not diagnostics[&"valid"]:
@@ -163,8 +176,10 @@ func validate_script(args: Dictionary) -> Dictionary:
 			&"path": path,
 			&"diagnostics": csharp[&"diagnostics"],
 			&"diagnostics_status": csharp[&"diagnostics_status"],
+			&"project_build_ok": csharp.get(&"project_build_ok", false),
+			&"other_error_count": csharp.get(&"other_error_count", 0),
 			&"errors": [] if csharp[&"valid"] else [csharp.get(&"transcript", "")],
-			&"message": ("C# build succeeded" if csharp[&"valid"] else "C# build failed; see diagnostics.") if checked else "C# build was not checked.",
+			&"message": ("C# file compiles" if csharp[&"valid"] else "C# file has errors; see diagnostics.") if checked else "C# build was not checked.",
 		}
 		if csharp.has(&"reason"):
 			csharp_result[&"diagnostics_reason"] = csharp[&"reason"]
@@ -331,9 +346,32 @@ func delete_file(args: Dictionary) -> Dictionary:
 		var backup_path := path + ".bak"
 		DirAccess.copy_absolute(path, backup_path)
 
+	var deleted_bytes := PackedByteArray()
+	var reader := FileAccess.open(path, FileAccess.READ)
+	if reader:
+		deleted_bytes = reader.get_buffer(reader.get_length())
+		reader.close()
+
+	var uid_path := path + ".uid"
+	var uid_bytes := PackedByteArray()
+	if FileAccess.file_exists(uid_path):
+		var uid_reader := FileAccess.open(uid_path, FileAccess.READ)
+		if uid_reader:
+			uid_bytes = uid_reader.get_buffer(uid_reader.get_length())
+			uid_reader.close()
+
 	var err := DirAccess.remove_absolute(path)
 	if err != OK:
 		return {&"ok": false, &"error": "Failed to delete file: " + str(err)}
+	if FileAccess.file_exists(uid_path):
+		DirAccess.remove_absolute(uid_path)
+
+	if _file_undo and _file_undo.has_method("register_delete"):
+		_file_undo.register_delete(
+			path,
+			Marshalls.raw_to_base64(deleted_bytes),
+			Marshalls.raw_to_base64(uid_bytes) if not uid_bytes.is_empty() else ""
+		)
 
 	_refresh_filesystem()
 
@@ -413,6 +451,16 @@ func rename_file(args: Dictionary) -> Dictionary:
 	var err := DirAccess.rename_absolute(old_path, new_path)
 	if err != OK:
 		return {&"ok": false, &"error": "Failed to rename: " + str(err)}
+
+	# Keep the Godot 4.4+ .uid sidecar with its file. A stale .uid makes
+	# references that use the UID fail to load later.
+	var old_uid := old_path + ".uid"
+	var new_uid := new_path + ".uid"
+	if FileAccess.file_exists(old_uid):
+		DirAccess.rename_absolute(old_uid, new_uid)
+
+	if _file_undo and _file_undo.has_method("register_rename"):
+		_file_undo.register_rename(old_path, new_path)
 
 	_refresh_filesystem()
 

@@ -201,64 +201,103 @@ func _deferred_scene_reload(scene_path: String) -> void:
 # =============================================================================
 # undo / redo / history
 # =============================================================================
-## The EditorUndoRedoManager keeps one UndoRedo per open scene. Undo/redo and
-## "is there anything to undo" live on that object, not on the manager itself.
-func _active_undo_redo() -> UndoRedo:
+## The EditorUndoRedoManager keeps one UndoRedo per open scene, plus a global
+## history for non-scene operations (our file create/delete/rename/edit).
+func _scene_undo_redo() -> UndoRedo:
 	if not _editor_plugin:
 		return null
 	var manager: EditorUndoRedoManager = _editor_plugin.get_undo_redo()
 	if manager == null:
 		return null
-	var ei := _editor_plugin.get_editor_interface()
-	var edited := ei.get_edited_scene_root()
-	var history_id := EditorUndoRedoManager.GLOBAL_HISTORY
-	if edited:
-		history_id = manager.get_object_history_id(edited)
-	return manager.get_history_undo_redo(history_id)
+	var edited := _editor_plugin.get_editor_interface().get_edited_scene_root()
+	if edited == null:
+		return null
+	return manager.get_history_undo_redo(manager.get_object_history_id(edited))
 
-func undo(_args: Dictionary) -> Dictionary:
-	var history := _active_undo_redo()
+func _global_undo_redo() -> UndoRedo:
+	if not _editor_plugin:
+		return null
+	var manager: EditorUndoRedoManager = _editor_plugin.get_undo_redo()
+	if manager == null:
+		return null
+	return manager.get_history_undo_redo(EditorUndoRedoManager.GLOBAL_HISTORY)
+
+func _select_history(scope: String, for_redo: bool) -> UndoRedo:
+	var scene := _scene_undo_redo()
+	var global := _global_undo_redo()
+	match scope.to_lower():
+		"scene":
+			return scene
+		"global":
+			return global
+		_:
+			if scene != null:
+				var available := scene.has_redo() if for_redo else scene.has_undo()
+				if available:
+					return scene
+			return global
+
+func _history_summary(history: UndoRedo) -> Dictionary:
+	if history == null:
+		return {"available": false}
+	return {
+		"available": true,
+		"can_undo": history.has_undo(),
+		"can_redo": history.has_redo(),
+		"current_action": history.get_current_action_name(),
+		"history_count": history.get_history_count(),
+	}
+
+func undo(args: Dictionary) -> Dictionary:
+	var scope := str(args.get("scope", "auto"))
+	var history := _select_history(scope, false)
 	if history == null:
 		return {&"ok": false, &"error": "Editor undo history is not available"}
 	if not history.has_undo():
-		return {&"ok": true, &"undone": false, &"message": "Nothing to undo"}
+		return {&"ok": true, &"undone": false, &"scope": scope, &"message": "Nothing to undo in this history"}
 	var action := history.get_current_action_name()
 	history.undo()
 	return {
 		&"ok": true,
 		&"undone": true,
 		&"action": action,
+		&"scope": scope,
 		&"can_undo": history.has_undo(),
 		&"can_redo": history.has_redo(),
 	}
 
-func redo(_args: Dictionary) -> Dictionary:
-	var history := _active_undo_redo()
+func redo(args: Dictionary) -> Dictionary:
+	var scope := str(args.get("scope", "auto"))
+	var history := _select_history(scope, true)
 	if history == null:
 		return {&"ok": false, &"error": "Editor undo history is not available"}
 	if not history.has_redo():
-		return {&"ok": true, &"redone": false, &"message": "Nothing to redo"}
+		return {&"ok": true, &"redone": false, &"scope": scope, &"message": "Nothing to redo in this history"}
 	var action := history.get_current_action_name()
 	history.redo()
 	return {
 		&"ok": true,
 		&"redone": true,
 		&"action": action,
+		&"scope": scope,
 		&"can_undo": history.has_undo(),
 		&"can_redo": history.has_redo(),
 	}
 
 func get_undo_history(_args: Dictionary) -> Dictionary:
-	var history := _active_undo_redo()
-	if history == null:
-		return {&"ok": false, &"error": "Editor undo history is not available"}
+	var scene := _history_summary(_scene_undo_redo())
+	var global := _history_summary(_global_undo_redo())
+	var active := _select_history("auto", false)
+	var active_summary := _history_summary(active)
 	return {
 		&"ok": true,
-		&"can_undo": history.has_undo(),
-		&"can_redo": history.has_redo(),
-		&"current_action": history.get_current_action_name(),
-		&"history_count": history.get_history_count(),
-		&"hint": "Undo entries are created for edits to the scene currently open in the editor. File-level edits to other scenes are not added to the editor history.",
+		&"can_undo": active_summary.get("can_undo", false),
+		&"can_redo": active_summary.get("can_redo", false),
+		&"current_action": active_summary.get("current_action", ""),
+		&"history_count": active_summary.get("history_count", 0),
+		&"scene": scene,
+		&"global": global,
+		&"hint": "scope='scene' is the open scene; 'global' is file create/delete/rename/edit; 'auto' prefers the scene when it has something to undo, otherwise global.",
 	}
 
 func _find_node(scene_root: Node, node_path: String) -> Node:

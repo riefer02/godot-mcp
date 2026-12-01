@@ -84,6 +84,22 @@ func _init() -> void:
 	else:
 		check("deny null byte", MCPPaths.confine(probe, false).ok, false)
 
+	# --- Symlinks must not become an escape hatch -----------------------
+	if OS.get_name() == "Windows":
+		skip("symlink escape", "creating symlinks in the test is POSIX-only")
+	else:
+		var link_abs := ProjectSettings.globalize_path("res://mcp_symlink_probe")
+		var ln_result := OS.execute("ln", ["-s", "/tmp", link_abs])
+		if ln_result == 0:
+			check(
+				"symlink escape",
+				MCPPaths.confine("res://mcp_symlink_probe/evil.txt", false).ok,
+				false
+			)
+			DirAccess.remove_absolute(link_abs)
+		else:
+			skip("symlink escape", "could not create a symlink in this environment")
+
 	# --- Normalization must not change the destination -------------------
 	check(
 		"collapses ./ ",

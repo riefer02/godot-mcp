@@ -41,6 +41,14 @@ func _run() -> void:
 	add_child(ex)
 	ex.set_editor_plugin(self)
 
+	# The executor used by the real plugin gets this bridge; the self-test has
+	# its own executor, so wire one here too.
+	var file_undo = load("res://addons/godot_mcp/utils/file_undo.gd").new()
+	file_undo.name = "SelfTestFileUndo"
+	add_child(file_undo)
+	file_undo.setup(self)
+	ex.set_file_undo(file_undo)
+
 	# The change most likely to break outside headless: rescan_filesystem is a
 	# coroutine that awaits process_frame inside an @tool EditorPlugin, and it
 	# was previously the most-called tool in the whole system.
@@ -77,9 +85,72 @@ func _run() -> void:
 
 	await _check_undo_round_trip(ex)
 	await _check_write_diagnostics(ex)
+	await _check_file_undo(ex)
 
 	print("--- %d checks, %d failures ---" % [_checks, _failures])
 	get_tree().quit(1 if _failures > 0 else 0)
+
+## File create/delete/rename/edit go to the global history.
+func _check_file_undo(ex) -> void:
+	var path := "res://.godot_mcp_selftest_file_undo.gd"
+	var renamed := "res://.godot_mcp_selftest_file_renamed.gd"
+	for p in [path, renamed]:
+		var abs := ProjectSettings.globalize_path(p)
+		if FileAccess.file_exists(abs):
+			DirAccess.remove_absolute(abs)
+
+	var created = await ex.execute_tool("create_script", {
+		"path": path, "content": "extends Node\n", "validate": false,
+	})
+	_check(typeof(created) == TYPE_DICTIONARY and created.get("ok") == true,
+		"file undo: create_script", str(created.get("error", "")))
+	var history = await ex.execute_tool("get_undo_history", {})
+	_check(typeof(history) == TYPE_DICTIONARY and history.get("global", {}).get("can_undo") == true,
+		"file undo: global history has the create", str(history.get("global")))
+
+	var undone = await ex.execute_tool("undo", {"scope": "global"})
+	_check(typeof(undone) == TYPE_DICTIONARY and undone.get("undone") == true,
+		"file undo: undo create", str(undone.get("error", "")))
+	_check(not FileAccess.file_exists(ProjectSettings.globalize_path(path)), "file undo: create was reverted")
+
+	var redone = await ex.execute_tool("redo", {"scope": "global"})
+	_check(typeof(redone) == TYPE_DICTIONARY and redone.get("redone") == true,
+		"file undo: redo create", str(redone.get("error", "")))
+	_check(FileAccess.file_exists(ProjectSettings.globalize_path(path)), "file undo: create was restored")
+
+	var edited = await ex.execute_tool("edit_script", {
+		"edit": {"file": path, "type": "snippet_replace",
+			"old_snippet": "extends Node", "new_snippet": "extends Node # touched"},
+		"validate": false,
+	})
+	_check(typeof(edited) == TYPE_DICTIONARY and edited.get("ok") == true,
+		"file undo: edit_script", str(edited.get("error", "")))
+	await ex.execute_tool("undo", {"scope": "global"})
+	_check(not _file_contains(path, "# touched"), "file undo: edit was reverted")
+	await ex.execute_tool("redo", {"scope": "global"})
+	_check(_file_contains(path, "# touched"), "file undo: edit was restored")
+
+	var renamed_result = await ex.execute_tool("rename_file", {"old_path": path, "new_path": renamed})
+	_check(typeof(renamed_result) == TYPE_DICTIONARY and renamed_result.get("ok") == true,
+		"file undo: rename_file", str(renamed_result.get("error", "")))
+	await ex.execute_tool("undo", {"scope": "global"})
+	_check(FileAccess.file_exists(ProjectSettings.globalize_path(path)) and not FileAccess.file_exists(ProjectSettings.globalize_path(renamed)),
+		"file undo: rename was reverted")
+
+	var deleted = await ex.execute_tool("delete_file", {"path": path, "confirm": true, "create_backup": false})
+	_check(typeof(deleted) == TYPE_DICTIONARY and deleted.get("ok") == true,
+		"file undo: delete_file", str(deleted.get("error", "")))
+	await ex.execute_tool("undo", {"scope": "global"})
+	_check(FileAccess.file_exists(ProjectSettings.globalize_path(path)), "file undo: delete was reverted")
+
+	for p in [path, renamed]:
+		var abs := ProjectSettings.globalize_path(p)
+		if FileAccess.file_exists(abs):
+			DirAccess.remove_absolute(abs)
+		if FileAccess.file_exists(abs + ".uid"):
+			DirAccess.remove_absolute(abs + ".uid")
+		if FileAccess.file_exists(abs + ".bak"):
+			DirAccess.remove_absolute(abs + ".bak")
 
 ## A syntax error must arrive with the write, not after a second tool call.
 func _check_write_diagnostics(ex) -> void:

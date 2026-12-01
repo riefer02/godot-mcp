@@ -329,19 +329,19 @@ Remove a signal connection from a .tscn scene file. No-op if the connection does
 
 ### `undo`
 
-Undo the last editor action, including edits made by these tools. Scene tools write the file and register a matching undo entry when the edited scene is open in the editor; the tool result reports `undoable: true` when that happened. Edits to a scene that is not open are file-level and cannot be undone from here — use version control.
+Undo the last editor action. `scope: "auto"` (default) prefers the open scene when it has something to undo, otherwise the global history; `"scene"` or `"global"` target one explicitly. Scene tools register an action when the edited scene is open (result `undoable: true`); create/delete/rename/edit file tools register in the global history.
 
-No input properties.
+- `scope` (string, optional): History to undo (default auto).
 
 ### `redo`
 
-Redo the action last undone by `undo`. Same scope: only edits that were registered with the editor undo stack.
+Redo the action last undone. Same scope rules as `undo`.
 
-No input properties.
+- `scope` (string, optional): History to redo (default auto).
 
 ### `get_undo_history`
 
-Read the editor undo state without changing it: whether undo/redo are available, the current action name, and how many history entries exist. Use this to decide whether Ctrl+Z will work before telling a user a change is reversible.
+Read the editor undo state without changing it: per-history can_undo/can_redo/current action/history count for the open scene and the global (file) history, plus the auto-selected values. Use it before telling a user a change is reversible.
 
 No input properties.
 
@@ -493,7 +493,7 @@ Apply a SMALL, SURGICAL code edit (1-10 lines) to a GDScript or C# file. Auto-ap
 
 ### `validate_script`
 
-Validate a script and return {valid, diagnostics: [{file, line, severity, message}], diagnostics_status, errors}. GDScript runs through an isolated headless parser; C# runs the project's real `dotnet build` (and reports diagnostics_status "not_checked" with a reason when dotnet or a .csproj is missing). create_script and edit_script already do this by default, so call this directly only for a file written outside those tools or to re-check after a manual change.
+Validate a script and return {valid, diagnostics: [{file, line, severity, message}], diagnostics_status, errors}. GDScript runs through an isolated headless parser; C# runs the project's real `dotnet build` and filters diagnostics to this file (plus project_build_ok and other_error_count). Missing dotnet or a .csproj returns diagnostics_status "not_checked" with a reason. create_script and edit_script already do this by default, so call this directly only for a file written outside those tools or to re-check after a manual change.
 
 - `path` (string, required): Path to the GDScript file to validate (e.g., res://scripts/player.gd)
 
@@ -884,15 +884,19 @@ Create and tune GPUParticles2D/3D with presets (fire, smoke, sparkle, rain) or e
 
 ### `scene_diff`
 
-Compare two .tscn files by meaning, not by text: nodes added/removed, and per-node property changes (position, rotation, scale, visible, modulate, text, script, material, groups, ...). Ignores resource-id renumbering, so a rebased branch does not look like a rewrite. Read-only. Use before merging or to review what an agent changed.
+Compare two .tscn files by meaning, not by text: nodes added/removed, and per-node property changes. `mode: "key"` (default) compares the properties that usually matter (transform, visibility, text, script, groups, resources) and child order; `mode: "all"` compares every stored property (bounded to 250 per node). Ignores resource-id renumbering, so a rebased branch does not look like a rewrite. Read-only.
 
 - `from` (string, required): Baseline scene path (res://...).
 - `to` (string, required): Comparison scene path (res://...).
+- `mode` (string, optional): key = low-noise review (default); all = every stored property.
 
 ### `impact_analysis`
 
-Find what a change reaches: every script, scene, resource or project setting that references a res:// path, or every occurrence of a symbol (function, signal, node name). Returns grouped hit counts plus file:line context. Read-only. Use before renaming/moving a file or changing a signal, and to answer "what uses this?".
+Find what a change reaches: every script, scene, resource or project setting that references a res:// path, or every occurrence of a symbol (function, signal, node name). Returns grouped hit counts plus file:line context. Paginates with offset/limit and next_offset; narrow with path_prefix. Read-only. Use before renaming/moving a file or changing a signal, and to answer "what uses this?".
 
 - `path` (string, optional): A res:// path to find references to (e.g. res://scripts/player.gd).
 - `symbol` (string, optional): A symbol to find (word-boundary match). Use instead of path.
-- `limit` (number, optional): Max hits (default 200, max 500).
+- `path_prefix` (string, optional): Only scan under this res:// directory (defaults to the whole project).
+- `limit` (number, optional): Max hits in this page (default 200, max 500).
+- `offset` (number, optional): Hit offset for pagination. Use next_offset from the previous result.
+- `max_files` (number, optional): Max files to scan (default 5000, max 20000).

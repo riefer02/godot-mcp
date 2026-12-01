@@ -5,6 +5,7 @@ class_name ToolExecutor
 
 var _editor_plugin: EditorPlugin = null
 var _mcp_client: Object = null
+var _file_undo: Object = null
 
 var _file_tools: Node
 var _scene_tools: Node
@@ -197,6 +198,7 @@ func set_editor_plugin(plugin: EditorPlugin) -> void:
 	
 	# Pass editor plugin reference to all tool handlers
 	if _file_tools: _file_tools.set_editor_plugin(plugin)
+	if _file_tools and _file_tools.has_method("set_file_undo"): _file_tools.set_file_undo(_file_undo)
 	if _scene_tools: _scene_tools.set_editor_plugin(plugin)
 	if _editor_scene_tools:
 		_editor_scene_tools.set_editor_plugin(plugin)
@@ -215,6 +217,7 @@ func set_editor_plugin(plugin: EditorPlugin) -> void:
 		_signal_tools.set_editor_plugin(plugin)
 		_signal_tools.set_scene_tools_ref(_scene_tools)
 	if _script_tools: _script_tools.set_editor_plugin(plugin)
+	if _script_tools and _script_tools.has_method("set_file_undo"): _script_tools.set_file_undo(_file_undo)
 	if _project_tools: _project_tools.set_editor_plugin(plugin)
 	if _asset_tools: _asset_tools.set_editor_plugin(plugin)
 	if _visualizer_tools:
@@ -232,6 +235,13 @@ func set_mcp_client(client: Object) -> void:
 	_mcp_client = client
 	if _project_tools and _project_tools.has_method("set_mcp_client"):
 		_project_tools.set_mcp_client(client)
+
+func set_file_undo(file_undo: Object) -> void:
+	_file_undo = file_undo
+	if _file_tools and _file_tools.has_method("set_file_undo"):
+		_file_tools.set_file_undo(file_undo)
+	if _script_tools and _script_tools.has_method("set_file_undo"):
+		_script_tools.set_file_undo(file_undo)
 
 ## Tools that are coroutines (contain `await`). They MUST be dispatched via
 ## a direct method call + await so the return value is preserved. Generic

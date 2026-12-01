@@ -10,13 +10,21 @@ class_name AnalysisTools
 const SceneToolContext = preload("res://addons/godot_mcp/utils/scene_tool_context.gd")
 
 const TEXT_EXTENSIONS := [".gd", ".cs", ".tscn", ".tres", ".godot", ".cfg", ".gdshader", ".gdshaderinc"]
-const MAX_SCAN_FILES := 3000
+const MAX_SCAN_FILES := 5000
 const MAX_SCAN_BYTES := 2 * 1024 * 1024
 const SNAPSHOT_PROPERTIES := [
 	"position", "rotation", "scale", "visible", "modulate", "self_modulate",
 	"text", "size", "custom_minimum_size", "theme", "material", "mesh",
 	"texture", "stream", "animation", "autoplay", "amount", "lifetime",
 ]
+## Properties that are either identity/ownership bookkeeping or a source of
+## huge, meaningless diffs. `script` is captured separately.
+const SNAPSHOT_SKIP_PROPERTIES := {
+	"script": true, "owner": true, "unique_name_in_owner": true,
+	"editor_description": true, "resource_local_to_scene": true,
+	"resource_name": true, "resource_path": true,
+}
+const SNAPSHOT_MAX_PROPERTIES := 250
 
 var _context := SceneToolContext.new()
 
@@ -60,8 +68,9 @@ func scene_diff(args: Dictionary) -> Dictionary:
 
 	var from_map: Dictionary = {}
 	var to_map: Dictionary = {}
-	_collect_nodes(loaded_from[0], loaded_from[0], from_map)
-	_collect_nodes(loaded_to[0], loaded_to[0], to_map)
+	var include_all := str(args.get("mode", "key")).to_lower() == "all"
+	_collect_nodes(loaded_from[0], loaded_from[0], from_map, include_all)
+	_collect_nodes(loaded_to[0], loaded_to[0], to_map, include_all)
 	loaded_from[0].queue_free()
 	loaded_to[0].queue_free()
 
@@ -101,6 +110,7 @@ func scene_diff(args: Dictionary) -> Dictionary:
 		&"ok": true,
 		&"from": from_path,
 		&"to": to_path,
+		&"mode": "all" if include_all else "key",
 		&"added": added,
 		&"removed": removed,
 		&"changed": changed,
@@ -111,18 +121,18 @@ func scene_diff(args: Dictionary) -> Dictionary:
 		},
 	}
 
-func _collect_nodes(node: Node, root: Node, out: Dictionary) -> void:
+func _collect_nodes(node: Node, root: Node, out: Dictionary, include_all: bool = false) -> void:
 	var path := "." if node == root else str(root.get_path_to(node))
-	var snapshot := _snapshot(node)
+	var snapshot := _snapshot(node, include_all)
 	# Child order is part of the scene's meaning: a reorder changes z-order and
 	# UI draw order even when every property is identical.
 	if node != root:
 		snapshot["child_index"] = node.get_index()
 	out[path] = snapshot
 	for child in node.get_children():
-		_collect_nodes(child, root, out)
+		_collect_nodes(child, root, out, include_all)
 
-func _snapshot(node: Node) -> Dictionary:
+func _snapshot(node: Node, include_all: bool = false) -> Dictionary:
 	var data: Dictionary = {"type": node.get_class()}
 	var groups := node.get_groups()
 	if not groups.is_empty():
@@ -135,19 +145,53 @@ func _snapshot(node: Node) -> Dictionary:
 	if script is Script and not script.resource_path.is_empty():
 		data["script"] = script.resource_path
 
+	if include_all:
+		# Compare every stored property (bounded). This is the "did anything
+		# change?" mode; the default key mode is the low-noise review mode.
+		var stored := 0
+		for prop in node.get_property_list():
+			var prop_name := str(prop.get("name", ""))
+			if SNAPSHOT_SKIP_PROPERTIES.has(prop_name):
+				continue
+			if int(prop.get("usage", 0)) & PROPERTY_USAGE_STORAGE == 0:
+				continue
+			data[prop_name] = _serialize_property(node.get(prop_name))
+			stored += 1
+			if stored >= SNAPSHOT_MAX_PROPERTIES:
+				break
+		return data
+
 	var available: Dictionary = {}
 	for prop in node.get_property_list():
 		available[str(prop.get("name", ""))] = true
 	for prop in SNAPSHOT_PROPERTIES:
 		if available.has(prop):
-			var value = node.get(prop)
-			if value is Resource:
-				data[prop] = value.resource_path
-			elif value is Object:
-				data[prop] = str(value)
-			else:
-				data[prop] = _context.serialize_value(value)
+			data[prop] = _serialize_property(node.get(prop))
 	return data
+
+func _serialize_property(value: Variant) -> Variant:
+	if value is Resource:
+		if value.resource_path.is_empty():
+			# Inline resource (a material/shape/theme saved inside the scene):
+			# a bare {class,path:""} would hide every change to it. Include its
+			# stored properties, bounded.
+			var inline := {"class": value.get_class(), "path": ""}
+			var count := 0
+			for prop in value.get_property_list():
+				var prop_name := str(prop.get("name", ""))
+				if SNAPSHOT_SKIP_PROPERTIES.has(prop_name):
+					continue
+				if int(prop.get("usage", 0)) & PROPERTY_USAGE_STORAGE == 0:
+					continue
+				inline[prop_name] = _context.serialize_value(value.get(prop_name))
+				count += 1
+				if count >= 32:
+					break
+			return inline
+		return {"class": value.get_class(), "path": value.resource_path}
+	if value is Object:
+		return str(value)
+	return _context.serialize_value(value)
 
 func _values_differ(a, b) -> bool:
 	if typeof(a) != typeof(b):
@@ -174,16 +218,23 @@ func impact_analysis(args: Dictionary) -> Dictionary:
 		pattern = RegEx.create_from_string("\\b%s\\b" % escaped)
 
 	var files: Array[String] = []
-	_collect_text_files("res://", files, 0)
+	var prefix := _context.ensure_res_path(str(args.get("path_prefix", "res://")))
+	var prefix_gate := _gate(prefix)
+	if not prefix_gate.ok:
+		return {&"ok": false, &"error": prefix_gate.error}
+	prefix = prefix_gate.path
+	var max_files := clampi(int(args.get("max_files", 5000)), 1, 20000)
+	_collect_text_files(prefix, files, 0, max_files)
 	files.sort()
 
-	var hits: Array = []
-	var file_hits: Dictionary = {}
+	var offset := maxi(0, int(args.get("offset", 0)))
+	var limit := clampi(int(args.get("limit", 200)), 1, 500)
+	var want := offset + limit + 1
+	var collected: Array = []
 	var scanned := 0
 	var skipped_large := 0
-	var limit := clampi(int(args.get("limit", 200)), 1, 500)
 	for file in files:
-		if hits.size() >= limit:
+		if collected.size() >= want:
 			break
 		var handle := FileAccess.open(file, FileAccess.READ)
 		if handle == null:
@@ -205,31 +256,45 @@ func impact_analysis(args: Dictionary) -> Dictionary:
 				matched = line.contains(needle)
 			if not matched:
 				continue
-			hits.append({
+			collected.append({
 				"file": file,
 				"line": line_number,
 				"kind": _kind_for(file),
 				"text": line.strip_edges().substr(0, 240),
 			})
-			file_hits[file] = int(file_hits.get(file, 0)) + 1
-			if hits.size() >= limit:
+			if collected.size() >= want:
 				break
+
+	var hits: Array = collected.slice(offset, offset + limit)
+	var file_hits: Dictionary = {}
+	for hit in hits:
+		var hit_file := str(hit.get("file", ""))
+		file_hits[hit_file] = int(file_hits.get(hit_file, 0)) + 1
 
 	var grouped: Array = []
 	for file in file_hits.keys():
 		grouped.append({"file": file, "hits": file_hits[file], "kind": _kind_for(file)})
 	grouped.sort_custom(func(a, b): return int(a.get("hits", 0)) > int(b.get("hits", 0)))
 
+	var has_more := collected.size() > offset + limit
+	var scan_truncated := files.size() >= max_files
 	return {
 		&"ok": true,
 		&"query": needle if not needle.is_empty() else symbol,
 		&"kind": "path" if not needle.is_empty() else "symbol",
-		&"total_hits": hits.size(),
+		&"path_prefix": prefix,
+		&"offset": offset,
+		&"limit": limit,
+		&"returned": hits.size(),
+		&"has_more": has_more,
+		&"next_offset": offset + hits.size() if has_more else null,
+		&"total_hits": offset + collected.size(),
 		&"scanned_files": scanned,
 		&"skipped_large_files": skipped_large,
+		&"scan_truncated": scan_truncated,
 		&"files": grouped,
 		&"hits": hits,
-		&"truncated": hits.size() >= limit,
+		&"truncated": has_more or scan_truncated,
 	}
 
 func _kind_for(path: String) -> String:
@@ -247,7 +312,7 @@ func _kind_for(path: String) -> String:
 		_:
 			return "file"
 
-func _collect_text_files(path: String, out: Array[String], depth: int) -> void:
+func _collect_text_files(path: String, out: Array[String], depth: int, max_files: int = MAX_SCAN_FILES) -> void:
 	if depth > 20:
 		return
 	var dir := DirAccess.open(path)
@@ -263,10 +328,10 @@ func _collect_text_files(path: String, out: Array[String], depth: int) -> void:
 		if dir.current_is_dir():
 			# Do not report the MCP addon itself as an impact of a game change.
 			if full != "res://addons/godot_mcp":
-				_collect_text_files(full, out, depth + 1)
+				_collect_text_files(full, out, depth + 1, max_files)
 		elif TEXT_EXTENSIONS.has("." + name.get_extension()):
 			out.append(full)
-			if out.size() >= MAX_SCAN_FILES:
+			if out.size() >= max_files:
 				dir.list_dir_end()
 				return
 		name = dir.get_next()

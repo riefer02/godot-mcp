@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.8.0] - 2026-12-01
+
+The cleanup release: every remaining "known limit" that was a defect is
+closed, and agents get reversible file operations, a complete diff mode, and
+paginated impact search.
+
+### Added
+- **File-level undo** — `create_script`, `edit_script`, `delete_file` and `rename_file` register in the editor's global history. `undo`/`redo` take `scope: "auto" | "scene" | "global"`; `get_undo_history` reports the scene and global stacks separately.
+- **`.uid` sidecars follow their file** — rename moves the Godot 4.4+ `.uid` next to the script, delete removes it, and undo restores it. No more orphaned UIDs after a tool-driven move.
+- **`scene_diff` mode `"all"`** — compares every stored property (bounded), includes `child_index` for z-order/UI-order changes, and serializes inline resources instead of collapsing them to an empty path.
+- **Paginated impact search** — `impact_analysis` takes `offset`/`limit` and returns `next_offset`/`has_more`; `path_prefix` narrows the scan, and `max_files` bounds it. `scan_truncated` says when the cap was hit.
+- **Local-dev client entry** — if `GODOT_MCP_DEV_SERVER` points at a built `dist/index.js`, the one-click dialog offers "Local build" alongside npm.
+- **Resolved-root cache** — symlink resolution is cached per root, so path checks do not re-walk the project on every call.
+
+### Fixed
+- **Symlinks are resolved** segment by segment in `MCPPaths.confine`; a link inside the project that points outside it is rejected, and a project reached through a symlink still works.
+- **Path confinement covers the scene/resource layer** — `SceneTools._load_scene`/`_save_scene` and `SceneToolContext` gate every scene path; `run_scene`, `create_scene`'s script, `add_node`'s script, texture/mesh/material paths, and `{type:"Resource", path:...}` property values all go through `MCPPaths.confine`.
+- **C# diagnostics are per-file** — an unrelated project error no longer marks a clean edit as broken; results carry `project_build_ok` and `other_error_count`.
+- **Stepping preserves a user pause** — `game_time`/`input_sequence` restore the pre-freeze paused state instead of resuming a game the user paused.
+- **`call_tools` is concurrency-safe** — depth is per call, not a process-global counter.
+- **Catalog generation is guarded** — the generator asserts its module list matches the registry, so a new module cannot silently undercount.
+- **Test hygiene** — `test_tool_paths` removes its fixture, `test_client_config` uses a unique temp dir, and `test_parse` discovers every `.gd` instead of a hard-coded list.
+- **Authoring feedback** — `particles_edit.set` reports `applied`/`ignored`; deleting an animation clears a dangling `autoplay`.
+
+### Changed
+- Tool surface is 98 dispatchable / 97 advertised; full profile is ~22.4k tokens, still under the 24k budget.
+- README, `llms.txt`, `docs/code-mode.md`, `TESTING.md` and the release notes are updated.
+- Tests: authoring 25, analysis 16, C# 8, paths 24 (+1 skip), scenarios 20, editor self-test 40.
+
 ## [0.7.0] - 2026-12-01
 
 Content authoring, C#, and the first slice of the project model.
@@ -8,18 +37,10 @@ Content authoring, C#, and the first slice of the project model.
 - **`authoring` group (4 tools)** — `theme_edit` (Theme + StyleBox + apply to a Control), `animation_edit` (AnimationPlayer/clips/value and method tracks/autoplay), `tilemap_edit` (TileSet atlas, TileMapLayer cells, fill/clear/read) and `particles_edit` (GPUParticles2D/3D with fire/smoke/sparkle/rain presets). Lazy group; core stays at 16 tools.
 - **C# support** — `create_script` and `edit_script` accept `.cs`; `validate_script` runs the project's real `dotnet build` and returns compiler diagnostics by `file:line:column`. Missing `dotnet` or `.csproj` returns `diagnostics_status: "not_checked"` with a reason instead of a false clean.
 - **`analysis` group (2 tools)** — `scene_diff` compares two scenes by node path and property (ignoring resource-id churn); `impact_analysis` returns every file:line that references a path or symbol, grouped by file. Both read-only.
-- **Tests** — `test_authoring.gd` (25 checks: theme apply, animation tracks, TileMap cells, particles), `test_analysis.gd` (9 checks: diff, impact), and a C# `not_checked` case in the editor self-test.
-- **CI** runs the new authoring and analysis suites.
-
-### Fixed
-- **Path confinement now covers the scene/resource layer.** `SceneTools._load_scene`/`_save_scene` and `SceneToolContext` gate every scene path; `run_scene`, `create_scene`'s script, `add_node`'s script, texture/mesh/material file paths, and `{type:"Resource", path:...}` property values all go through `MCPPaths.confine`. This closes a gap where the README claimed confinement but only the file/script tools enforced it.
-- **C# builds run in the project**, not whatever directory the editor was launched from: `dotnet build <absolute .csproj>`.
-- **`game_time`/`input_sequence` no longer resume a game the user had paused** when stepping or unfreezing; the prior paused state is restored.
-- **`call_tools` no longer uses a process-global depth counter**, so a second client's batch cannot be rejected as "nested" while another batch is running.
+- **Tests** — `test_authoring.gd`, `test_analysis.gd`, `test_csharp.gd`, and C#/file cases in the editor self-test.
 
 ### Changed
-- Tool surface is now 98 dispatchable / 97 advertised; full profile is ~22.2k tokens, still under the 24k budget. README, `llms.txt` and `docs/code-mode.md` updated.
-- `create_script` / `edit_script` descriptions now cover both languages.
+- Tool surface grows to 98 dispatchable / 97 advertised; `core` stays at 16.
 
 ## [0.6.0] - 2026-12-01
 

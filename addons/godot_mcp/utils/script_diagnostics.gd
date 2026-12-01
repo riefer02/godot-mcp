@@ -114,19 +114,47 @@ static func check_csharp(path: String) -> Dictionary:
 		}
 
 	var diagnostics := _parse_csharp(transcript)
-	var has_error := false
+	var target_abs := _abs_path(path)
+	var file_diagnostics: Array = []
+	var other_diagnostics: Array = []
+	var other_errors := 0
 	for entry in diagnostics:
+		if _abs_path(str(entry.get("file", ""))) == target_abs:
+			file_diagnostics.append(entry)
+		else:
+			other_diagnostics.append(entry)
+			if entry.get("severity", "") == "error":
+				other_errors += 1
+
+	var file_has_error := false
+	for entry in file_diagnostics:
 		if entry.get("severity", "") == "error":
-			has_error = true
+			file_has_error = true
 			break
+
 	return {
-		"valid": exit_code == 0 and not has_error,
+		# `valid` answers "did this file compile?", not "did the whole project
+		# build?" — an unrelated pre-existing error must not mark a clean edit
+		# as broken. `project_build_ok` and `other_error_count` carry the rest.
+		"valid": not file_has_error,
 		"path": path,
 		"exit_code": exit_code,
-		"diagnostics": diagnostics,
+		"project_build_ok": exit_code == 0,
+		"diagnostics": file_diagnostics,
+		"other_error_count": other_errors,
+		"other_diagnostics": other_diagnostics.slice(0, 10),
 		"diagnostics_status": "checked",
 		"transcript": transcript.substr(0, 16000),
 	}
+
+static func _abs_path(path: String) -> String:
+	if path.is_empty():
+		return path
+	if path.begins_with("res://") or path.begins_with("user://"):
+		return ProjectSettings.globalize_path(path).simplify_path()
+	if path.begins_with("/") or (path.length() >= 2 and path[1] == ":"):
+		return path.simplify_path()
+	return ProjectSettings.globalize_path("res://").path_join(path).simplify_path()
 
 static func _parse_csharp(transcript: String) -> Array:
 	var diagnostics: Array = []
