@@ -156,14 +156,15 @@ func validate_script(args: Dictionary) -> Dictionary:
 	# for why this cannot run in the live editor.
 	if path.ends_with(".cs"):
 		var csharp := ScriptDiagnostics.check_csharp(path)
+		var checked: bool = csharp[&"diagnostics_status"] == "checked"
 		var csharp_result := {
 			&"ok": true,
 			&"valid": csharp[&"valid"],
 			&"path": path,
 			&"diagnostics": csharp[&"diagnostics"],
 			&"diagnostics_status": csharp[&"diagnostics_status"],
-			&"errors": [],
-			&"message": "C# build succeeded" if csharp[&"valid"] else "C# build failed; see diagnostics.",
+			&"errors": [] if csharp[&"valid"] else [csharp.get(&"transcript", "")],
+			&"message": ("C# build succeeded" if csharp[&"valid"] else "C# build failed; see diagnostics.") if checked else "C# build was not checked.",
 		}
 		if csharp.has(&"reason"):
 			csharp_result[&"diagnostics_reason"] = csharp[&"reason"]

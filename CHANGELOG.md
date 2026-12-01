@@ -11,6 +11,12 @@ Content authoring, C#, and the first slice of the project model.
 - **Tests** — `test_authoring.gd` (25 checks: theme apply, animation tracks, TileMap cells, particles), `test_analysis.gd` (9 checks: diff, impact), and a C# `not_checked` case in the editor self-test.
 - **CI** runs the new authoring and analysis suites.
 
+### Fixed
+- **Path confinement now covers the scene/resource layer.** `SceneTools._load_scene`/`_save_scene` and `SceneToolContext` gate every scene path; `run_scene`, `create_scene`'s script, `add_node`'s script, texture/mesh/material file paths, and `{type:"Resource", path:...}` property values all go through `MCPPaths.confine`. This closes a gap where the README claimed confinement but only the file/script tools enforced it.
+- **C# builds run in the project**, not whatever directory the editor was launched from: `dotnet build <absolute .csproj>`.
+- **`game_time`/`input_sequence` no longer resume a game the user had paused** when stepping or unfreezing; the prior paused state is restored.
+- **`call_tools` no longer uses a process-global depth counter**, so a second client's batch cannot be rejected as "nested" while another batch is running.
+
 ### Changed
 - Tool surface is now 98 dispatchable / 97 advertised; full profile is ~22.2k tokens, still under the 24k budget. README, `llms.txt` and `docs/code-mode.md` updated.
 - `create_script` / `edit_script` descriptions now cover both languages.

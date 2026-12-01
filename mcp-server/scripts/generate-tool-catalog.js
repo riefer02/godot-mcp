@@ -60,6 +60,16 @@ async function main() {
   }
 
   const totalTools = groups.reduce((sum, group) => sum + group.tools.length, 0);
+  // Guard against the hand-maintained module list drifting from the registry:
+  // a new module that is not added above would otherwise make the catalog look
+  // complete while silently missing tools.
+  const registry = await import(pathToFileURL(path.join(distToolsDir, 'index.js')).href);
+  if (Array.isArray(registry.allTools) && registry.allTools.length !== totalTools) {
+    throw new Error(
+      `Catalog module list has ${totalTools} tools but the registry has ${registry.allTools.length}. ` +
+      'Add the missing module to toolModules in generate-tool-catalog.js.'
+    );
+  }
   const lines = [];
 
   lines.push('# Tool Catalog');

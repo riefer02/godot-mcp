@@ -947,6 +947,10 @@ func run_scene(args: Dictionary) -> Dictionary:
 	elif not scene.is_empty():
 		if not scene.begins_with("res://"):
 			scene = "res://" + scene
+		var scene_gate := MCPPaths.check(scene, false)
+		if not scene_gate.is_empty():
+			return scene_gate
+		scene = scene_gate.get("path", scene)
 		if not FileAccess.file_exists(scene):
 			return {&"ok": false, &"error": "Scene file not found: %s" % scene}
 		resolved_scene_path = scene

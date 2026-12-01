@@ -115,6 +115,17 @@ func _run() -> void:
 	if FileAccess.file_exists(str(saved.get("path", ""))):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(str(saved.get("path", ""))))
 
+	# A pause the user set (menu) must survive stepping and a freeze cycle.
+	await rt._game_time({"freeze": false})
+	paused = false
+	paused = true
+	await rt._game_time({"step_frames": 1})
+	_check(paused == true, "step preserves a user pause")
+	await rt._game_time({"freeze": true})
+	await rt._game_time({"freeze": false})
+	_check(paused == true, "unfreeze restores a user pause")
+	paused = false
+
 	# Leave the tree running for the next test / CI process.
 	paused = false
 	print("--- %d checks, %d failures ---" % [_checks, _failures])

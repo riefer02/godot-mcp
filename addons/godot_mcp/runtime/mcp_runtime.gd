@@ -996,6 +996,9 @@ func _runtime_call_method(args: Dictionary) -> Dictionary:
 # =============================================================================
 const SCENARIO_DIR := "res://.godot_mcp/scenarios"
 var _game_frozen := false
+## The paused state before MCP froze the game, so unfreezing does not resume
+## a game the user had paused in a menu.
+var _paused_before_freeze := false
 
 ## Freeze or step the game clock. Freezing pauses the SceneTree; the runtime
 ## helper is PROCESS_MODE_ALWAYS, so it keeps answering while the game is
@@ -1008,8 +1011,11 @@ func _game_time(args: Dictionary) -> Dictionary:
 	var physics := str(args.get("frame_type", "physics")).to_lower() != "render"
 
 	if args.has("freeze"):
-		_game_frozen = bool(args.get("freeze", true))
-		tree.paused = _game_frozen
+		var want_frozen := bool(args.get("freeze", true))
+		if want_frozen and not _game_frozen:
+			_paused_before_freeze = tree.paused
+		_game_frozen = want_frozen
+		tree.paused = true if want_frozen else _paused_before_freeze
 		return {
 			"ok": true,
 			"frozen": _game_frozen,
@@ -1067,13 +1073,14 @@ func _advance_frames(frames: int, physics: bool) -> void:
 	var tree := get_tree()
 	if tree == null:
 		return
+	var was_paused := tree.paused
 	tree.paused = false
 	for _i in frames:
 		if physics:
 			await tree.physics_frame
 		else:
 			await tree.process_frame
-	tree.paused = _game_frozen
+	tree.paused = was_paused
 
 ## Apply a frame-timed input timeline. Each step is
 ## {at_frame, action|key, pressed, strength?}; steps on the same frame are a
@@ -1100,6 +1107,7 @@ func _input_sequence(args: Dictionary) -> Dictionary:
 		max_frame = maxi(max_frame, int(step.get("at_frame", 0)))
 
 	var was_frozen := _game_frozen
+	var was_paused := tree.paused
 	tree.paused = false
 	var applied: Array = []
 	var held: Dictionary = {}
@@ -1128,7 +1136,7 @@ func _input_sequence(args: Dictionary) -> Dictionary:
 	for _i in settle:
 		await tree.physics_frame
 
-	tree.paused = was_frozen
+	tree.paused = was_paused
 	_game_frozen = was_frozen
 
 	var still_pressed: Array = []
@@ -1255,18 +1263,23 @@ func _scenario_run(args: Dictionary) -> Dictionary:
 		return {"ok": false, "error": "Scenario is not valid JSON: " + path}
 
 	var result := {"ok": true, "scenario": name, "path": path}
+	var input_ok := true
 	var steps = parsed.get("steps", [])
 	if typeof(steps) == TYPE_ARRAY and not steps.is_empty():
-		result["input"] = await _input_sequence({
+		var input_result = await _input_sequence({
 			"steps": steps,
 			"settle_frames": int(parsed.get("settle_frames", 0)),
 		})
+		result["input"] = input_result
+		input_ok = bool(input_result.get("ok", false))
+		if not input_ok:
+			result["error"] = "Input sequence failed: " + str(input_result.get("error", ""))
 	var checks = parsed.get("checks", [])
 	if typeof(checks) == TYPE_ARRAY and not checks.is_empty():
 		result["checks"] = _assert_runtime({"checks": checks})
-		result["passed"] = bool(result["checks"].get("all_passed", false))
+		result["passed"] = input_ok and bool(result["checks"].get("all_passed", false))
 	else:
-		result["passed"] = true
+		result["passed"] = input_ok
 	return result
 
 

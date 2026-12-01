@@ -533,6 +533,12 @@ static func _load_resource_from_path(raw_path: String) -> Variant:
 		return null
 	if not path.begins_with("res://") and not path.begins_with("user://"):
 		path = "res://" + path
+	# Resource values can name a path (e.g. {type:"Resource", path:"..."}).
+	# Confine it: otherwise a property value is a filesystem read primitive.
+	var gate := MCPPaths.confine(path, true)
+	if not gate.ok:
+		return null
+	path = gate.path
 	var loaded = load(path)
 	return loaded if loaded is Resource else null
 

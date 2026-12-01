@@ -38,12 +38,18 @@ func load_scene(scene_path: String) -> Array:
 	var dependency_error := require_scene_tools()
 	if not dependency_error.is_empty():
 		return [null, dependency_error]
+	var gate := MCPPaths.check(ensure_res_path(scene_path), false)
+	if not gate.is_empty():
+		return [null, gate]
 	return _scene_tools_ref.call("_load_scene", scene_path)
 
 func save_scene(scene_root: Node, scene_path: String) -> Dictionary:
 	var dependency_error := require_scene_tools()
 	if not dependency_error.is_empty():
 		return dependency_error
+	var gate := MCPPaths.check(ensure_res_path(scene_path), false)
+	if not gate.is_empty():
+		return gate
 	return _scene_tools_ref.call("_save_scene", scene_root, scene_path)
 
 func load_editor_scene_root(scene_path: String = "") -> Array:

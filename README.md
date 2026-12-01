@@ -22,7 +22,7 @@ Then go to **Project → Project Settings → Plugins** and enable the **Godot M
 
 ### 2. Connect your AI client
 
-**One click:** in Godot, open **Project → Tools → MCP: Connect an AI client…**, pick your client, then restart it. The plugin writes the entry for you and keeps a `.godot-mcp.bak` backup of any existing config. New entries default to the `core` tool profile (16 everyday tools, ~5k tokens) instead of all 91.
+**One click:** in Godot, open **Project → Tools → MCP: Connect an AI client…**, pick your client, then restart it. The plugin writes the entry for you and keeps a `.godot-mcp.bak` backup of any existing config. New entries default to the `core` tool profile (16 everyday tools, ~5k tokens) instead of all 97.
 
 Prefer to edit the file yourself? The snippets are below.
 
@@ -99,7 +99,7 @@ Hit **Restart Project** in the Godot editor. Check the **top-right corner** — 
 
 ### Tool Registry
 
-98 tools across eight groups. Only the everyday ones load by default; see [Tool profiles and code mode](#tool-profiles-and-code-mode).
+98 tools across eight groups. New one-click installs start with the 16-tool core profile; see [Tool profiles and code mode](#tool-profiles-and-code-mode).
 
 | Group | Tools | Examples |
 |-------|------:|---------|

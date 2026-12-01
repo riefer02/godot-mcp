@@ -52,6 +52,10 @@ func _ensure_res_path(path: String) -> String:
 
 func _load_scene(scene_path: String) -> Array:
 	"""Returns [scene_root, error_dict]. If error_dict is not empty, scene_root is null."""
+	var gate := MCPPaths.check(_ensure_res_path(scene_path), false)
+	if not gate.is_empty():
+		return [null, gate]
+	scene_path = _ensure_res_path(scene_path)
 	if not FileAccess.file_exists(scene_path):
 		return [null, {&"ok": false, &"error": "Scene does not exist: " + scene_path}]
 
@@ -91,6 +95,11 @@ func _save_scene(scene_root: Node, scene_path: String) -> Dictionary:
 	than a node-level command, but it is the same undo stack the user already
 	uses, and it covers every tool at once.
 	"""
+	var gate := MCPPaths.check(_ensure_res_path(scene_path), false)
+	if not gate.is_empty():
+		scene_root.queue_free()
+		return gate
+	scene_path = _ensure_res_path(scene_path)
 	_last_save_attempted = true
 	var had_old_file := FileAccess.file_exists(scene_path)
 	var old_bytes := PackedByteArray()
@@ -775,7 +784,11 @@ func create_scene(args: Dictionary) -> Dictionary:
 	root.name = root_node_name
 
 	if not attach_script_path.is_empty():
-		var script_res = load(attach_script_path)
+		var attach_gate := MCPPaths.check(_ensure_res_path(attach_script_path), false)
+		if not attach_gate.is_empty():
+			root.queue_free()
+			return attach_gate
+		var script_res = load(_ensure_res_path(attach_script_path))
 		if script_res:
 			root.set_script(script_res)
 
@@ -838,7 +851,10 @@ func _create_node_recursive(data: Dictionary, parent: Node, owner: Node) -> Arra
 
 	# Script first, properties second: see add_node.
 	if not n_script.is_empty():
-		var s = load(n_script)
+		var script_gate := MCPPaths.check(_ensure_res_path(n_script), false)
+		if not script_gate.is_empty():
+			return [null, "Failed to load script for child '%s': %s" % [n_name, script_gate.get("error", "")]]
+		var s = load(_ensure_res_path(n_script))
 		if s:
 			node.set_script(s)
 		else:
@@ -963,6 +979,11 @@ func add_node(args: Dictionary) -> Dictionary:
 	# do not exist on the bare ClassDB instance, so setting them first fails
 	# with "Property not found" and silently loses the authored values.
 	if not script_path.is_empty():
+		var script_gate := MCPPaths.check(_ensure_res_path(script_path), false)
+		if not script_gate.is_empty():
+			root.queue_free()
+			return script_gate
+		script_path = _ensure_res_path(script_path)
 		var s := load(script_path)
 		if s:
 			new_node.set_script(s)
@@ -1402,6 +1423,11 @@ func set_sprite_texture(args: Dictionary) -> Dictionary:
 			if tex_path.is_empty():
 				root.queue_free()
 				return {&"ok": false, &"error": "Missing 'path' in texture_params for %s" % texture_type}
+			var tex_gate := MCPPaths.confine(_ensure_res_path(tex_path), true)
+			if not tex_gate.ok:
+				root.queue_free()
+				return {&"ok": false, &"error": tex_gate.error}
+			tex_path = tex_gate.path
 			texture = load(tex_path)
 			if not texture:
 				root.queue_free()
@@ -1414,6 +1440,11 @@ func set_sprite_texture(args: Dictionary) -> Dictionary:
 			if src_path.is_empty():
 				root.queue_free()
 				return {&"ok": false, &"error": "Missing 'path' in texture_params for NewImageTexture"}
+			var src_gate := MCPPaths.confine(_ensure_res_path(src_path), true)
+			if not src_gate.ok:
+				root.queue_free()
+				return {&"ok": false, &"error": src_gate.error}
+			src_path = src_gate.path
 			var img := Image.new()
 			var ierr := img.load(ProjectSettings.globalize_path(src_path))
 			if ierr != OK:
@@ -1565,6 +1596,11 @@ func set_mesh(args: Dictionary) -> Dictionary:
 		if file_path.is_empty():
 			root.queue_free()
 			return {&"ok": false, &"error": "Missing 'path' in mesh_params for file type"}
+		var mesh_gate := MCPPaths.confine(_ensure_res_path(file_path), true)
+		if not mesh_gate.ok:
+			root.queue_free()
+			return {&"ok": false, &"error": mesh_gate.error}
+		file_path = mesh_gate.path
 		var loaded = load(file_path)
 		if not loaded or not (loaded is Mesh):
 			root.queue_free()
@@ -1662,6 +1698,11 @@ func set_material(args: Dictionary) -> Dictionary:
 		if file_path.is_empty():
 			root.queue_free()
 			return {&"ok": false, &"error": "Missing 'path' in material_params for file type"}
+		var mat_gate := MCPPaths.confine(_ensure_res_path(file_path), true)
+		if not mat_gate.ok:
+			root.queue_free()
+			return {&"ok": false, &"error": mat_gate.error}
+		file_path = mat_gate.path
 		var loaded = load(file_path)
 		if not loaded or not (loaded is Material):
 			root.queue_free()

@@ -13,8 +13,14 @@ func _init() -> void:
 	var asset_tools = load("res://addons/godot_mcp/tools/asset_tools.gd").new()
 	var project_tools = load("res://addons/godot_mcp/tools/project_tools.gd").new()
 	var editor_view_tools = load("res://addons/godot_mcp/tools/editor_view_tools.gd").new()
+	var scene_tools = load("res://addons/godot_mcp/tools/scene_tools.gd").new()
+	var authoring_tools = load("res://addons/godot_mcp/tools/authoring_tools.gd").new()
+	var analysis_tools = load("res://addons/godot_mcp/tools/analysis_tools.gd").new()
+	var VariantCodec = load("res://addons/godot_mcp/utils/variant_codec.gd")
+	authoring_tools.set_scene_tools_ref(scene_tools)
+	analysis_tools.set_scene_tools_ref(scene_tools)
 
-	var handlers: Array = [file_tools, script_tools, asset_tools, project_tools, editor_view_tools]
+	var handlers: Array = [file_tools, script_tools, asset_tools, project_tools, editor_view_tools, scene_tools, authoring_tools, analysis_tools]
 	var failed := 0
 	# Sits one level above the project: outside res:// but still writable.
 	var canary := ProjectSettings.globalize_path("res://").get_base_dir().path_join("godot-mcp-canary.txt")
@@ -52,6 +58,19 @@ func _init() -> void:
 		["setup_autoload.add", func(): return project_tools._autoload_add({
 			"name": "Evil", "path": "res://../godot-mcp-canary.txt", "operation": "add"})],
 		["open_in_godot", func(): return project_tools.open_in_godot({"path": "res://../godot-mcp-canary.txt"})],
+		["run_scene", func(): return project_tools.run_scene({"scene": "res://../godot-mcp-canary.txt"})],
+		["theme_edit.create", func(): return authoring_tools.theme_edit({
+			"op": "create", "theme_path": "res://../evil.tres"})],
+		["tilemap_edit.create_tileset", func(): return authoring_tools.tilemap_edit({
+			"op": "create_tileset", "tileset_path": "res://../evil.tres",
+			"texture_path": "res://../evil.png"})],
+		["animation_edit.get", func(): return authoring_tools.animation_edit({
+			"op": "get", "scene_path": "res://../evil.tscn"})],
+		["scene_diff", func(): return analysis_tools.scene_diff({
+			"from": "res://../evil.tscn", "to": "res://../evil.tscn"})],
+		["set_scene_node_property", func(): return scene_tools.set_scene_node_property({
+			"scene_path": "res://../evil.tscn", "node_path": ".",
+			"property_name": "position", "value": 1})],
 	]
 	for entry in blocked:
 		var res = entry[1].call()
@@ -117,6 +136,18 @@ func _init() -> void:
 		print("ok    list_dir lists project dirs")
 	else:
 		print("FAIL  list_dir broke: %s" % listed); failed += 1
+
+	# A resource-valued property must not become a filesystem read primitive.
+	var evil_tres := ProjectSettings.globalize_path("res://").get_base_dir().path_join("godot-mcp-evil.tres")
+	ResourceSaver.save(Theme.new(), evil_tres)
+	var escaped_resource = VariantCodec.parse_value({
+		"type": "Resource", "path": "res://../godot-mcp-evil.tres"})
+	if escaped_resource == null:
+		print("ok    resource-valued path is confined")
+	else:
+		print("FAIL  resource-valued path escaped confinement: %s" % escaped_resource)
+		failed += 1
+	DirAccess.remove_absolute(evil_tres)
 
 	# --- the file outside the project must be untouched ------------------
 	var check := FileAccess.open(canary, FileAccess.READ)

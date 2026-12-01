@@ -28,7 +28,7 @@ Filtering only changes what `tools/list` advertises. A tool the model already kn
 ## The three meta-tools
 
 - **`discover_tools({query, include_schema?, limit?})`** searches the whole registry, including tools that are not currently advertised. It returns name, group, one-line description, and whether the tool is active.
-- **`activate_group({name})`** adds a group to `tools/list` for this session and emits `notifications/tools/list_changed`. Clients that process that notification see the tools immediately; clients that ignore it can still call them or use `call_tools`.
+- **`activate_group({name})`** adds a group to `tools/list` for this session and emits `notifications/tools/list_changed`. Clients that process that notification see the tools immediately; clients that ignore it can still call them or use `call_tools`. With the primary/proxy bridge, activation is shared by every client connected to that server — it is process-wide, not per-connection.
 - **`call_tools({calls})`** runs up to 20 tool calls in one round trip, sequentially, and returns compact JSON. This is the batching half of "code mode": one model turn instead of twenty.
 
 Example:

@@ -68,6 +68,16 @@ func _initialize() -> void:
 	_check(codex.get("ok", false), "codex returns a command")
 	_check(str(codex.get("command", "")).contains("codex mcp add"), "command is the codex form")
 
+	# A local checkout can point the client at its built dist instead of npm.
+	OS.set_environment("GODOT_MCP_DEV_SERVER", "/tmp/fake-godot-mcp.js")
+	var local = ClientConfig.write_client("local_dev", project, base)
+	_check(local.get("ok", false), "writes the local-dev client", str(local.get("error", "")))
+	var local_data := _read_json(project.path_join(".mcp.json"))
+	var local_entry: Dictionary = local_data.get("mcpServers", {}).get("godot", {})
+	_check(local_entry.get("command", "") == "node", "local-dev uses node", str(local_entry))
+	_check(local_entry.get("args", [""])[0] == "/tmp/fake-godot-mcp.js", "local-dev uses the configured path", str(local_entry))
+	OS.unset_environment("GODOT_MCP_DEV_SERVER")
+
 	# Unknown client is rejected.
 	var unknown := ClientConfig.write_client("nope", project, base)
 	_check(not unknown.get("ok", true), "unknown client is rejected")

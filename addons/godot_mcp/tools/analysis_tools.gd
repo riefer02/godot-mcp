@@ -10,6 +10,8 @@ class_name AnalysisTools
 const SceneToolContext = preload("res://addons/godot_mcp/utils/scene_tool_context.gd")
 
 const TEXT_EXTENSIONS := [".gd", ".cs", ".tscn", ".tres", ".godot", ".cfg", ".gdshader", ".gdshaderinc"]
+const MAX_SCAN_FILES := 3000
+const MAX_SCAN_BYTES := 2 * 1024 * 1024
 const SNAPSHOT_PROPERTIES := [
 	"position", "rotation", "scale", "visible", "modulate", "self_modulate",
 	"text", "size", "custom_minimum_size", "theme", "material", "mesh",
@@ -25,12 +27,24 @@ func set_editor_plugin(plugin: EditorPlugin) -> void:
 func set_scene_tools_ref(scene_tools: Node) -> void:
 	_context.set_scene_tools_ref(scene_tools)
 
+func _gate(path: String) -> Dictionary:
+	var gate := MCPPaths.confine(_context.ensure_res_path(path), false)
+	return {&"ok": gate.ok, &"path": gate.path, &"error": gate.error}
+
 # =============================================================================
 # scene_diff
 # =============================================================================
 func scene_diff(args: Dictionary) -> Dictionary:
 	var from_path := _context.ensure_res_path(str(args.get("from", "")))
 	var to_path := _context.ensure_res_path(str(args.get("to", "")))
+	var from_gate := _gate(from_path)
+	if not from_gate.ok:
+		return {&"ok": false, &"error": from_gate.error}
+	var to_gate := _gate(to_path)
+	if not to_gate.ok:
+		return {&"ok": false, &"error": to_gate.error}
+	from_path = from_gate.path
+	to_path = to_gate.path
 	if not FileAccess.file_exists(from_path):
 		return {&"ok": false, &"error": "Scene not found: " + from_path}
 	if not FileAccess.file_exists(to_path):
@@ -160,6 +174,8 @@ func impact_analysis(args: Dictionary) -> Dictionary:
 
 	var hits: Array = []
 	var file_hits: Dictionary = {}
+	var scanned := 0
+	var skipped_large := 0
 	var limit := clampi(int(args.get("limit", 200)), 1, 500)
 	for file in files:
 		if hits.size() >= limit:
@@ -167,8 +183,13 @@ func impact_analysis(args: Dictionary) -> Dictionary:
 		var handle := FileAccess.open(file, FileAccess.READ)
 		if handle == null:
 			continue
+		if handle.get_length() > MAX_SCAN_BYTES:
+			handle.close()
+			skipped_large += 1
+			continue
 		var text := handle.get_as_text()
 		handle.close()
+		scanned += 1
 		var line_number := 0
 		for line in text.split("\n"):
 			line_number += 1
@@ -199,6 +220,8 @@ func impact_analysis(args: Dictionary) -> Dictionary:
 		&"query": needle if not needle.is_empty() else symbol,
 		&"kind": "path" if not needle.is_empty() else "symbol",
 		&"total_hits": hits.size(),
+		&"scanned_files": scanned,
+		&"skipped_large_files": skipped_large,
 		&"files": grouped,
 		&"hits": hits,
 		&"truncated": hits.size() >= limit,
@@ -238,5 +261,8 @@ func _collect_text_files(path: String, out: Array[String], depth: int) -> void:
 				_collect_text_files(full, out, depth + 1)
 		elif TEXT_EXTENSIONS.has("." + name.get_extension()):
 			out.append(full)
+			if out.size() >= MAX_SCAN_FILES:
+				dir.list_dir_end()
+				return
 		name = dir.get_next()
 	dir.list_dir_end()

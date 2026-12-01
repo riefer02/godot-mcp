@@ -198,8 +198,6 @@ process.on('exit', stopHeadlessEditor);
 let godotBridge: GodotBridge | null = null;
 /** Set once the stdio MCP server exists, so meta-tools can signal a list change. */
 let mcpServerRef: Server | null = null;
-/** Recursion guard for call_tools. */
-let toolCallDepth = 0;
 
 /** Builtin tools that are always advertised, regardless of profile. */
 const BUILTIN_TOOL_NAMES = new Set([
@@ -212,7 +210,8 @@ const BUILTIN_TOOL_NAMES = new Set([
 
 async function executeToolCall(
   name: string,
-  toolArgs: Record<string, unknown>
+  toolArgs: Record<string, unknown>,
+  depth: number = 0
 ): Promise<ToolCallResult> {
   if (name === 'get_guide') {
     const slug = typeof toolArgs.slug === 'string' ? toolArgs.slug.trim() : '';
@@ -371,50 +370,45 @@ async function executeToolCall(
         isError: true,
       };
     }
-    if (toolCallDepth > 0) {
+    if (depth > 0) {
       return {
         content: [{ type: 'text', text: JSON.stringify({ ok: false, error: 'call_tools cannot be nested.' }, null, 2) }],
         isError: true,
       };
     }
 
-    toolCallDepth += 1;
     const results: Array<Record<string, unknown>> = [];
-    try {
-      for (const rawCall of calls) {
-        if (!rawCall || typeof rawCall !== 'object') continue;
-        const call = rawCall as { tool?: unknown; args?: unknown };
-        const innerName = typeof call.tool === 'string' ? call.tool : '';
-        const innerArgs = (call.args && typeof call.args === 'object')
-          ? call.args as Record<string, unknown>
-          : {};
-        if (!innerName) {
-          results.push({ tool: '', ok: false, error: 'Missing tool name' });
-          continue;
-        }
-        if (innerName === 'call_tools' || innerName === 'activate_group' || innerName === 'discover_tools') {
-          results.push({ tool: innerName, ok: false, error: 'Meta-tools cannot be batched.' });
-          continue;
-        }
-        try {
-          const inner = await executeToolCall(innerName, innerArgs);
-          const text = inner.content
-            .filter((b) => b.type === 'text')
-            .map((b) => (b as { text: string }).text)
-            .join('\n');
-          let parsed: unknown = text;
-          try { parsed = JSON.parse(text); } catch { /* keep text */ }
-          results.push({ tool: innerName, ok: !inner.isError, result: parsed });
-        } catch (err) {
-          results.push({
-            tool: innerName,
-            ok: false,
-            error: err instanceof Error ? err.message : String(err),
-          });
-        }
+    for (const rawCall of calls) {
+      if (!rawCall || typeof rawCall !== 'object') continue;
+      const call = rawCall as { tool?: unknown; args?: unknown };
+      const innerName = typeof call.tool === 'string' ? call.tool : '';
+      const innerArgs = (call.args && typeof call.args === 'object')
+        ? call.args as Record<string, unknown>
+        : {};
+      if (!innerName) {
+        results.push({ tool: '', ok: false, error: 'Missing tool name' });
+        continue;
       }
-    } finally {
-      toolCallDepth -= 1;
+      if (innerName === 'call_tools' || innerName === 'activate_group' || innerName === 'discover_tools') {
+        results.push({ tool: innerName, ok: false, error: 'Meta-tools cannot be batched.' });
+        continue;
+      }
+      try {
+        const inner = await executeToolCall(innerName, innerArgs, depth + 1);
+        const text = inner.content
+          .filter((b) => b.type === 'text')
+          .map((b) => (b as { text: string }).text)
+          .join('\n');
+        let parsed: unknown = text;
+        try { parsed = JSON.parse(text); } catch { /* keep text */ }
+        results.push({ tool: innerName, ok: !inner.isError, result: parsed });
+      } catch (err) {
+        results.push({
+          tool: innerName,
+          ok: false,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
 
     return {
@@ -583,7 +577,7 @@ function createMcpServer(handleTool: ToolHandler): Server {
 
     const activateGroupTool = {
       name: 'activate_group',
-      description: `Add a whole tool group to tools/list for this session without reconnecting. Groups: ${TOOL_GROUPS.map((g) => g.name).join(', ')}. Clients that process notifications/tools/list_changed see the tools immediately; others can still call them or use call_tools.`,
+      description: `Add a whole tool group to tools/list for this session without reconnecting. Groups: ${TOOL_GROUPS.map((g) => g.name).join(', ')}. Clients that process notifications/tools/list_changed see the tools immediately; others can still call them or use call_tools. With the primary/proxy bridge, activation is shared by every client connected to that server.`,
       inputSchema: {
         type: 'object' as const,
         properties: {

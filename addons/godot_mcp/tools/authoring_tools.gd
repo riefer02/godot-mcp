@@ -42,6 +42,13 @@ func _ensure_ext(path: String, ext: String) -> String:
 		return path + "." + ext
 	return path
 
+## Confine an agent-supplied resource path to the project. SceneToolContext
+## gates scene paths, but theme/tileset/texture paths are written here with
+## ResourceSaver and must be gated at this layer.
+func _gate(path: String, allow_user_dir: bool = false) -> Dictionary:
+	var gate := MCPPaths.confine(_ensure_res_path(path), allow_user_dir)
+	return {&"ok": gate.ok, &"path": gate.path, &"error": gate.error}
+
 func _to_vec2i(value: Variant) -> Vector2i:
 	if value is Vector2i:
 		return value
@@ -80,6 +87,10 @@ func theme_edit(args: Dictionary) -> Dictionary:
 	var path := _ensure_ext(_ensure_res_path(str(args.get("theme_path", ""))), "tres")
 	if path.strip_edges().is_empty() or path == "res://.tres":
 		return {&"ok": false, &"error": "Missing 'theme_path'"}
+	var path_gate := _gate(path, false)
+	if not path_gate.ok:
+		return {&"ok": false, &"error": path_gate.error}
+	path = path_gate.path
 
 	match op:
 		"create":
@@ -133,6 +144,10 @@ func theme_edit(args: Dictionary) -> Dictionary:
 			theme.set_stylebox(item_name, type_name, box)
 		"set_font":
 			var font_path := _ensure_res_path(str(args.get("font_path", "")))
+			var font_gate := _gate(font_path, false)
+			if not font_gate.ok:
+				return {&"ok": false, &"error": font_gate.error}
+			font_path = font_gate.path
 			if font_path.is_empty() or not FileAccess.file_exists(font_path):
 				return {&"ok": false, &"error": "font_path does not exist: " + font_path}
 			var font := load(font_path)
@@ -151,6 +166,14 @@ func theme_edit(args: Dictionary) -> Dictionary:
 func _theme_apply(args: Dictionary, theme_path: String) -> Dictionary:
 	var scene_path := _ensure_res_path(str(args.get("scene_path", "")))
 	var node_path := str(args.get("node_path", "."))
+	var scene_gate := _gate(scene_path, false)
+	if not scene_gate.ok:
+		return {&"ok": false, &"error": scene_gate.error}
+	scene_path = scene_gate.path
+	var theme_gate := _gate(theme_path, false)
+	if not theme_gate.ok:
+		return {&"ok": false, &"error": theme_gate.error}
+	theme_path = theme_gate.path
 	if scene_path.is_empty() or not FileAccess.file_exists(scene_path):
 		return {&"ok": false, &"error": "Scene not found: " + scene_path}
 	var theme := load(theme_path) as Theme
@@ -178,6 +201,10 @@ func _theme_apply(args: Dictionary, theme_path: String) -> Dictionary:
 func animation_edit(args: Dictionary) -> Dictionary:
 	var op := str(args.get("op", "")).to_lower()
 	var scene_path := _ensure_res_path(str(args.get("scene_path", "")))
+	var scene_gate := _gate(scene_path, false)
+	if not scene_gate.ok:
+		return {&"ok": false, &"error": scene_gate.error}
+	scene_path = scene_gate.path
 	if scene_path.is_empty() or not FileAccess.file_exists(scene_path):
 		return {&"ok": false, &"error": "Scene not found: " + scene_path}
 
@@ -251,6 +278,8 @@ func animation_edit(args: Dictionary) -> Dictionary:
 		if not library.has_animation(name):
 			root.queue_free()
 			return {&"ok": false, &"error": "Animation not found: " + name}
+		if str(player.get("autoplay")) == name:
+			player.set("autoplay", "")
 		library.remove_animation(name)
 		var save_error := _save_scene(root, scene_path)
 		if not save_error.is_empty():
@@ -267,7 +296,7 @@ func animation_edit(args: Dictionary) -> Dictionary:
 		if args.has("loop"):
 			anim.loop_mode = Animation.LOOP_LINEAR if bool(args.get("loop")) else Animation.LOOP_NONE
 		if args.has("autoplay"):
-			player.autoplay = name if bool(args.get("autoplay")) else ""
+			player.set("autoplay", name if bool(args.get("autoplay")) else "")
 		var save_error := _save_scene(root, scene_path)
 		if not save_error.is_empty():
 			return save_error
@@ -335,7 +364,12 @@ func _animation_add_track(args: Dictionary, root: Node, scene_path: String, libr
 			for key in keys:
 				if typeof(key) != TYPE_DICTIONARY:
 					continue
-				anim.track_insert_key(index, float(key.get("time", 0.0)), {"method": method, "args": key.get("args", [])})
+				var method_args: Array = []
+				var raw_args = key.get("args", [])
+				if typeof(raw_args) == TYPE_ARRAY:
+					for arg in raw_args:
+						method_args.append(_parse_value(arg))
+				anim.track_insert_key(index, float(key.get("time", 0.0)), {"method": method, "args": method_args})
 		_:
 			root.queue_free()
 			return {&"ok": false, &"error": "track_type must be value or method"}
@@ -357,6 +391,10 @@ func tilemap_edit(args: Dictionary) -> Dictionary:
 		return _tilemap_create_tileset(args)
 
 	var scene_path := _ensure_res_path(str(args.get("scene_path", "")))
+	var scene_gate := _gate(scene_path, false)
+	if not scene_gate.ok:
+		return {&"ok": false, &"error": scene_gate.error}
+	scene_path = scene_gate.path
 	if scene_path.is_empty() or not FileAccess.file_exists(scene_path):
 		return {&"ok": false, &"error": "Scene not found: " + scene_path}
 	var loaded := _load_scene(scene_path)
@@ -398,7 +436,12 @@ func tilemap_edit(args: Dictionary) -> Dictionary:
 
 	match op:
 		"set_tileset":
-			var tileset := load(_ensure_res_path(str(args.get("tileset_path", "")))) as TileSet
+			var tileset_path := _ensure_res_path(str(args.get("tileset_path", "")))
+			var tileset_gate := _gate(tileset_path, false)
+			if not tileset_gate.ok:
+				root.queue_free()
+				return {&"ok": false, &"error": tileset_gate.error}
+			var tileset := load(tileset_gate.path) as TileSet
 			if tileset == null:
 				root.queue_free()
 				return {&"ok": false, &"error": "Not a TileSet: " + str(args.get("tileset_path", ""))}
@@ -451,7 +494,15 @@ func _tilemap_create_tileset(args: Dictionary) -> Dictionary:
 	var path := _ensure_ext(_ensure_res_path(str(args.get("tileset_path", ""))), "tres")
 	if path.strip_edges().is_empty() or path == "res://.tres":
 		return {&"ok": false, &"error": "Missing 'tileset_path'"}
+	var path_gate := _gate(path, false)
+	if not path_gate.ok:
+		return {&"ok": false, &"error": path_gate.error}
+	path = path_gate.path
 	var texture_path := _ensure_res_path(str(args.get("texture_path", "")))
+	var texture_gate := _gate(texture_path, false)
+	if not texture_gate.ok:
+		return {&"ok": false, &"error": texture_gate.error}
+	texture_path = texture_gate.path
 	var texture := load(texture_path) as Texture2D
 	if texture == null:
 		return {&"ok": false, &"error": "Texture not found or not a Texture2D: " + texture_path}
@@ -488,6 +539,10 @@ func particles_edit(args: Dictionary) -> Dictionary:
 	if op == "create":
 		return _particles_create(args)
 	var scene_path := _ensure_res_path(str(args.get("scene_path", "")))
+	var scene_gate := _gate(scene_path, false)
+	if not scene_gate.ok:
+		return {&"ok": false, &"error": scene_gate.error}
+	scene_path = scene_gate.path
 	if scene_path.is_empty() or not FileAccess.file_exists(scene_path):
 		return {&"ok": false, &"error": "Scene not found: " + scene_path}
 	var loaded := _load_scene(scene_path)
@@ -526,7 +581,12 @@ func particles_edit(args: Dictionary) -> Dictionary:
 		if typeof(properties) != TYPE_DICTIONARY:
 			root.queue_free()
 			return {&"ok": false, &"error": "'properties' must be an object"}
+		var available: Dictionary = {}
+		for prop in node.get_property_list():
+			available[str(prop.get("name", ""))] = true
 		for key in properties:
+			if not available.has(str(key)):
+				continue
 			node.set(str(key), _parse_value(properties[key]))
 	elif op == "restart":
 		node.call("restart")
@@ -540,6 +600,10 @@ func particles_edit(args: Dictionary) -> Dictionary:
 
 func _particles_create(args: Dictionary) -> Dictionary:
 	var scene_path := _ensure_res_path(str(args.get("scene_path", "")))
+	var scene_gate := _gate(scene_path, false)
+	if not scene_gate.ok:
+		return {&"ok": false, &"error": scene_gate.error}
+	scene_path = scene_gate.path
 	if scene_path.is_empty() or not FileAccess.file_exists(scene_path):
 		return {&"ok": false, &"error": "Scene not found: " + scene_path}
 	var loaded := _load_scene(scene_path)
@@ -565,7 +629,12 @@ func _particles_create(args: Dictionary) -> Dictionary:
 	node.owner = root
 	_apply_particle_preset(node, str(args.get("preset", "")))
 	if args.has("texture_path"):
-		var texture := load(_ensure_res_path(str(args.get("texture_path")))) as Texture2D
+		var texture_path := _ensure_res_path(str(args.get("texture_path")))
+		var texture_gate := _gate(texture_path, false)
+		if not texture_gate.ok:
+			root.queue_free()
+			return {&"ok": false, &"error": texture_gate.error}
+		var texture := load(texture_gate.path) as Texture2D
 		if texture != null:
 			if node is GPUParticles2D:
 				node.texture = texture

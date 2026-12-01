@@ -16,7 +16,7 @@ const SERVER_PACKAGE := "godot-mcp-server"
 ## Clients whose config is a file we can write safely.
 ## kind: "json" (path, root key) or "command" (nothing to write, show a command)
 static func clients() -> Array:
-	return [
+	var list := [
 		{
 			"id": "claude_code",
 			"name": "Claude Code (project .mcp.json)",
@@ -80,6 +80,19 @@ static func clients() -> Array:
 			"command": "codex mcp add godot -- npx -y godot-mcp-server",
 		},
 	]
+	# A development checkout cannot use the published npm package (it is a
+	# different version). If the user points at a built dist, offer it.
+	var dev_server := OS.get_environment("GODOT_MCP_DEV_SERVER").strip_edges()
+	if not dev_server.is_empty():
+		list.push_front({
+			"id": "local_dev",
+			"name": "Local build (GODOT_MCP_DEV_SERVER)",
+			"kind": "json",
+			"scope": "project",
+			"path": ".mcp.json",
+			"root": "mcpServers",
+		})
+	return list
 
 static func _claude_desktop_path() -> String:
 	match OS.get_name():
@@ -92,6 +105,12 @@ static func _claude_desktop_path() -> String:
 
 ## The entry every client needs. `npx -y` means no global install.
 static func server_entry(client_id: String = "") -> Dictionary:
+	if client_id == "local_dev":
+		return {
+			"command": "node",
+			"args": [OS.get_environment("GODOT_MCP_DEV_SERVER").strip_edges()],
+			"env": {"GODOT_MCP_PROFILE": "core"},
+		}
 	var entry := {
 		"command": "npx",
 		"args": ["-y", SERVER_PACKAGE],

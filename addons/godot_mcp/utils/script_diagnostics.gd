@@ -80,14 +80,14 @@ static func _parse(transcript: String, fallback_path: String) -> Array:
 ## the agent needs to know it could not verify, not that the code is clean.
 static func check_csharp(path: String) -> Dictionary:
 	var project_dir := ProjectSettings.globalize_path("res://")
-	var has_project := false
+	var project_file := ""
 	var dir := DirAccess.open(project_dir)
 	if dir:
 		for file in dir.get_files():
 			if file.ends_with(".csproj"):
-				has_project = true
+				project_file = project_dir.path_join(file)
 				break
-	if not has_project:
+	if project_file.is_empty():
 		return {
 			"valid": true,
 			"path": path,
@@ -97,7 +97,7 @@ static func check_csharp(path: String) -> Dictionary:
 		}
 
 	var output: Array = []
-	var arguments := PackedStringArray(["build", "--nologo", "-v:q"])
+	var arguments := PackedStringArray(["build", project_file, "--nologo", "-v:q"])
 	var exit_code: int = OS.execute("dotnet", arguments, output, true, false)
 	var transcript: String = "\n".join(output)
 
